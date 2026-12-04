@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="cHeader" format="color" />
+    <attr name="cPanel" format="color" />
+    <attr name="cBar" format="color" />
+    <attr name="cDivider" format="color" />
+    <attr name="cTile" format="color" />
+    <attr name="cText" format="color" />
+    <attr name="cSubtext" format="color" />
+    <attr name="cIcon" format="color" />
+    <attr name="cSelected" format="color" />
+    <attr name="cAccent" format="color" />
+    <attr name="cFolder" format="color" />
+    <attr name="cFile" format="color" />
+    <attr name="cDialog" format="color" />
+    <attr name="cHint" format="color" />
+</resources>
