@@ -1,4 +1,4 @@
-package com.lsd.io
+package com.nejuni.lsd
 
 import android.Manifest
 import android.app.Activity
@@ -212,7 +212,24 @@ class MainActivity : Activity() {
             ) { handleBack() }
         }
 
+        // in-app progress bar (themed) for copy / move / archive jobs
+        val opPanel = findViewById<View>(R.id.opPanel)
+        val opTitle = findViewById<TextView>(R.id.opTitle)
+        val opPct = findViewById<TextView>(R.id.opPct)
+        val opDetail = findViewById<TextView>(R.id.opDetail)
+        val opBar = findViewById<android.widget.ProgressBar>(R.id.opBar)
+        val showOp = { title: String, detail: String, pct: Int, indet: Boolean ->
+            opPanel.visibility = View.VISIBLE
+            opTitle.text = title
+            opDetail.text = detail
+            opBar.isIndeterminate = indet
+            if (!indet) opBar.progress = pct
+            opPct.text = if (indet) "" else "$pct%"
+        }
+        OpService.onProgress = { title, detail, pct, indet -> if (OpService.running) showOp(title, detail, pct, indet) }
+        if (OpService.running) showOp(OpService.lastTitle, OpService.lastDetail, OpService.lastPct, OpService.lastIndeterminate)
         OpService.onFinished = {
+            opPanel.visibility = View.GONE
             if (panesReady) {
                 left.load()
                 right.load()
@@ -245,6 +262,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         OpService.onFinished = null
+        OpService.onProgress = null
         super.onDestroy()
     }
 

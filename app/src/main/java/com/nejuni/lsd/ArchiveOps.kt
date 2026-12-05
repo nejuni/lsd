@@ -1,4 +1,4 @@
-package com.lsd.io
+package com.nejuni.lsd
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -27,7 +27,7 @@ data class ArchiveLocation(val archive: File, val prefix: String = "") {
 object ArchiveOps {
     const val ZIP = "zip"
     const val TAR = "tar"
-    private const val BUFFER_SIZE = 128 * 1024
+    private const val BUFFER_SIZE = 512 * 1024
     private const val MAX_SEARCH_HITS = 3000
     private const val MAX_PREVIEW_ENTRIES = 3000
     private const val MAX_SCANNED_ENTRIES = 100_000

@@ -8,11 +8,11 @@ plugins {
 val ksPath: String? = System.getenv("KEYSTORE_PATH")
 
 android {
-    namespace = "com.lsd.io"
+    namespace = "com.nejuni.lsd"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.lsd.io"
+        applicationId = "com.nejuni.lsd"
         minSdk = 30
         targetSdk = 36
         versionCode = providers.gradleProperty("appVersionCode").orNull?.toInt() ?: 2

@@ -1,4 +1,4 @@
-package com.lsd.io
+package com.nejuni.lsd
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -25,6 +25,16 @@ class OpService : Service() {
 
         /** Called on the main thread after a job finishes. */
         @Volatile var onFinished: (() -> Unit)? = null
+
+        /** Live progress for the in-app bar: (title, detail, percent, indeterminate). Main thread. */
+        @Volatile var onProgress: ((String, String, Int, Boolean) -> Unit)? = null
+
+        /** Last progress state, so a recreated activity can show the bar again. */
+        @Volatile var running = false
+        @Volatile var lastTitle = ""
+        @Volatile var lastDetail = ""
+        @Volatile var lastPct = 0
+        @Volatile var lastIndeterminate = true
 
         fun start(ctx: Context, srcs: List<String>, dest: String, cut: Boolean) {
             val i = Intent(ctx, OpService::class.java)
@@ -59,6 +69,7 @@ class OpService : Service() {
     override fun onCreate() {
         super.onCreate()
         Vfs.init(this)
+        Themes.load(this)
         nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CH, "File operations", NotificationManager.IMPORTANCE_LOW)
@@ -87,6 +98,7 @@ class OpService : Service() {
         }
         val cut = intent?.getBooleanExtra("cut", false) ?: false
         pending++
+        running = true
         exec.execute { runJob(src, dest, cut, archiveName, archiveFormat, extracting) }
         return START_NOT_STICKY
     }
@@ -113,17 +125,23 @@ class OpService : Service() {
         val p = FileOps.Progress()
         var output: File? = null
         var last = 0L
+        var lastUi = 0L
         val tick = {
             val now = SystemClock.elapsedRealtime()
-            if (now - last > 400) {
+            val total = p.total
+            val pct = if (total > 0) (p.done * 100 / total).toInt().coerceIn(0, 100) else 0
+            if (now - lastUi > 120) {
+                lastUi = now
+                publish(title, p.current, pct, total <= 0)
+            }
+            if (now - last > 500) {
                 last = now
-                val total = p.total
-                val pct = if (total > 0) (p.done * 100 / total).toInt().coerceIn(0, 100) else 0
                 nm.notify(ID_PROGRESS, progress(title, p.current, pct, total <= 0))
             }
         }
         try {
             nm.notify(ID_PROGRESS, progress(title, "Preparing…", 0, true))
+            publish(title, "Preparing…", 0, true)
             if (archiveOnTermux) {
                 p.errors++
             } else if (extracting) {
@@ -131,7 +149,8 @@ class OpService : Service() {
             } else if (creatingArchive) {
                 output = ArchiveOps.create(files, destDir, archiveName!!, archiveFormat!!, p, tick)
             } else {
-                p.total = files.sumOf { FileOps.sizeOf(it) }
+                // a move on the same storage is a rename (instant), so only a copy needs the size up front
+                p.total = if (cut) 0L else files.sumOf { FileOps.sizeOf(it) }
                 FileOps.transfer(files, destDir, cut, p, tick)
             }
         } catch (_: Throwable) {
@@ -140,6 +159,7 @@ class OpService : Service() {
 
         Bg.main.post {
             pending--
+            if (pending == 0) running = false
             val ok = p.okItems
             val okNoun = if (ok == 1) "item" else "items"
             val text = when {
@@ -168,9 +188,18 @@ class OpService : Service() {
         }
     }
 
+    private fun publish(title: String, detail: String, pct: Int, indeterminate: Boolean) {
+        lastTitle = title
+        lastDetail = detail
+        lastPct = pct
+        lastIndeterminate = indeterminate
+        Bg.main.post { onProgress?.invoke(title, detail, pct, indeterminate) }
+    }
+
     private fun progress(title: String, text: String, pct: Int, indeterminate: Boolean): Notification =
         Notification.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_folder)
+            .setColor(Themes.cur.accent)
             .setContentTitle(title)
             .setContentText(text)
             .setOnlyAlertOnce(true)
@@ -184,6 +213,7 @@ class OpService : Service() {
         )
         return Notification.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_folder)
+            .setColor(Themes.cur.accent)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(open)

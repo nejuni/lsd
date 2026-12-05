@@ -1,4 +1,4 @@
-package com.lsd.io
+package com.nejuni.lsd
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -21,7 +21,9 @@ import android.text.Layout
 import android.text.Spannable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
+import android.view.ScaleGestureDetector
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.ActionMode
@@ -69,6 +71,17 @@ class CodeEditorActivity : Activity() {
     private lateinit var editBtn: ImageButton
     private lateinit var jumpBtn: ImageButton
     private lateinit var keyBar: View
+    private lateinit var findBar: View
+    private lateinit var findInput: EditText
+    private lateinit var replaceInput: EditText
+    private lateinit var replaceRow: View
+    private lateinit var findCount: TextView
+    private var matchSpan: BackgroundColorSpan? = null
+    private var findCase = false
+    private var downX = 0f
+    private var downY = 0f
+    private var scaling = false
+    private var fontSp = 14f
 
     private var savedText = ""
     private var loaded = false
@@ -215,6 +228,10 @@ class CodeEditorActivity : Activity() {
             LinearLayout.LayoutParams(match, 1)
         )
 
+        // ---- find & replace bar (hidden until opened from the menu) ----
+        findBar = buildFindBar().also { it.visibility = View.GONE }
+        root.addView(findBar, LinearLayout.LayoutParams(match, wrap))
+
         // ---- editor ----
         scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -231,8 +248,11 @@ class CodeEditorActivity : Activity() {
         }
         editor = CodeEditText(this).apply {
             typeface = Typeface.MONOSPACE
-            textSize = 14f
+            fontSp = getSharedPreferences("editor", MODE_PRIVATE).getFloat("fontSp", 14f).coerceIn(8f, 32f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
+            setLineSpacing(0f, 1.12f)
             gravity = Gravity.TOP or Gravity.START
+            highlightColor = (Themes.cur.accent and 0xFFFFFF) or 0x55000000
             setTextColor(Themes.cur.text)
             setHintTextColor(Themes.cur.hint)
             setBackgroundColor(Themes.cur.panel)
@@ -243,7 +263,34 @@ class CodeEditorActivity : Activity() {
             setHorizontallyScrolling(false) // word wrap
             editing = false
         }
+        val scaler = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
+                scaling = true
+                return true
+            }
+
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                fontSp = (fontSp * d.scaleFactor).coerceIn(8f, 32f)
+                editor.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
+                editor.refreshGutter()
+                return true
+            }
+
+            override fun onScaleEnd(d: ScaleGestureDetector) {
+                scaling = false
+                getSharedPreferences("editor", MODE_PRIVATE).edit().putFloat("fontSp", fontSp).apply()
+            }
+        })
         editor.setOnTouchListener { _, event ->
+            scaler.onTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                downX = event.x
+                downY = event.y
+            }
+            if (scaling || event.pointerCount > 1) {
+                scroll.requestDisallowInterceptTouchEvent(true)
+                return@setOnTouchListener true
+            }
             if (event.actionMasked == MotionEvent.ACTION_UP) {
                 if (lastTapAt != 0L && event.eventTime - lastTapAt <= 350L && !editMode) {
                     lastTapAt = 0L
@@ -253,7 +300,13 @@ class CodeEditorActivity : Activity() {
             false
         }
         editor.setOnLongClickListener { view ->
-            if (editMode) showLineActions(view) else false
+            if (editMode) showLineActions(view) else {
+                // hold to select: make sure the word under the finger really gets selected
+                editor.post {
+                    if (!editor.hasSelection()) selectWordAt(editor.getOffsetForPosition(downX, downY))
+                }
+                false
+            }
         }
         // view mode: tapping the text never opens the keyboard (only the pencil icon does)
         editor.setShowSoftInputOnFocus(false)
@@ -383,6 +436,7 @@ class CodeEditorActivity : Activity() {
     private fun showFileMenu(anchor: View) {
         PopupMenu(this, anchor).apply {
             menu.add(0, 1, 0, "Go to line…")
+            menu.add(0, 8, 0, "Find & replace")
             menu.add(0, 2, 1, "Syntax: ${syntaxLabel(language)}")
             menu.add(0, 3, 2, "Previous position")
             menu.add(0, 4, 3, "Next position")
@@ -392,6 +446,7 @@ class CodeEditorActivity : Activity() {
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> showGoToLine()
+                    8 -> openFind()
                     2 -> showSyntaxPicker()
                     3 -> movePosition(-1)
                     4 -> movePosition(1)
@@ -524,15 +579,24 @@ class CodeEditorActivity : Activity() {
     private fun showMoreMenu(anchor: View) {
         PopupMenu(this, anchor).apply {
             menu.add(0, 1, 0, "Select all")
-            menu.add(0, 2, 1, "Copy all")
+            menu.add(0, 2, 1, if (editor.hasSelection()) "Copy selection" else "Copy all")
+            menu.add(0, 3, 2, "Find & replace")
+            if (editMode) menu.add(0, 4, 3, "Paste")
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> {
                         editor.requestFocus()
                         editor.selectAll()
                     }
-                    2 -> getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText("text", editor.text.toString()))
+                    2 -> {
+                        val s = editor.selectionStart
+                        val e = editor.selectionEnd
+                        val txt = if (s != e) editor.text.substring(minOf(s, e), maxOf(s, e)) else editor.text.toString()
+                        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("text", txt))
+                        Toast.makeText(this@CodeEditorActivity, "Copied", Toast.LENGTH_SHORT).show()
+                    }
+                    3 -> openFind()
+                    4 -> editor.onTextContextMenuItem(android.R.id.paste)
                 }
                 true
             }
@@ -584,6 +648,7 @@ class CodeEditorActivity : Activity() {
         editor.editing = on
         editor.setShowSoftInputOnFocus(on)
         editBtn.setColorFilter(if (on) Themes.cur.accent else Themes.cur.icon)
+        if (::replaceRow.isInitialized) replaceRow.visibility = if (on) View.VISIBLE else View.GONE
         val imm = getSystemService(InputMethodManager::class.java)
         if (on) {
             editor.requestFocus()
@@ -594,6 +659,205 @@ class CodeEditorActivity : Activity() {
             imm.restartInput(editor)
             keyBar.visibility = View.GONE
         }
+    }
+
+
+    // ------------------------------------------------------------------ select word / find & replace
+
+    private fun isWordChar(c: Char) = c.isLetterOrDigit() || c == '_'
+
+    private fun selectWordAt(offset: Int) {
+        val text = editor.text
+        if (text.isEmpty()) return
+        var s = offset.coerceIn(0, text.length)
+        var e = s
+        if (s == text.length || !isWordChar(text[s])) { if (s > 0 && isWordChar(text[s - 1])) { s--; e = s } }
+        if (s < text.length && isWordChar(text[s])) {
+            while (s > 0 && isWordChar(text[s - 1])) s--
+            e = s
+            while (e < text.length && isWordChar(text[e])) e++
+        } else if (s < text.length) {
+            e = s + 1
+        }
+        if (e > s) editor.setSelection(s, e)
+    }
+
+    private fun buildFindBar(): View {
+        val c = Themes.cur
+        fun field(hint: String) = EditText(this).apply {
+            this.hint = hint
+            textSize = 14f
+            setSingleLine(true)
+            setTextColor(c.text)
+            setHintTextColor(c.hint)
+            setPadding(dp(8), 0, dp(8), 0)
+            background = GradientDrawable().apply { setColor(c.panel); cornerRadius = dp(6).toFloat(); setStroke(dp(1), c.selected) }
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+        }
+        fun btn(label: String, action: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(c.icon)
+            minWidth = dp(40)
+            setPadding(dp(8), 0, dp(8), 0)
+            background = selectableBg()
+            isClickable = true
+            setOnClickListener { action() }
+        }
+        findInput = field("Find")
+        findCount = TextView(this).apply { textSize = 12f; setTextColor(c.subtext); setPadding(dp(6), 0, dp(6), 0) }
+        replaceInput = field("Replace with")
+        val h = dp(38)
+        val row1 = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(findInput, LinearLayout.LayoutParams(0, h, 1f))
+            addView(findCount)
+            addView(btn("Aa") {}.also { b ->
+                b.setOnClickListener {
+                    findCase = !findCase
+                    b.setTextColor(if (findCase) c.accent else c.icon)
+                    runFind(true, false)
+                }
+            })
+            addView(btn("▲") { findStep(false) }, LinearLayout.LayoutParams(dp(40), h))
+            addView(btn("▼") { findStep(true) }, LinearLayout.LayoutParams(dp(40), h))
+            addView(btn("✕") { closeFind() }, LinearLayout.LayoutParams(dp(40), h))
+        }
+        replaceRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(replaceInput, LinearLayout.LayoutParams(0, h, 1f))
+            addView(btn("Replace") { replaceOne() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, h))
+            addView(btn("All") { replaceAll() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, h))
+        }
+        findInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, cnt: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, cnt: Int) {}
+            override fun afterTextChanged(s: Editable?) { runFind(true, true) }
+        })
+        findInput.setOnEditorActionListener { _, _, _ -> findStep(true); true }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(c.header)
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            addView(row1)
+            addView(replaceRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        }
+    }
+
+    private fun openFind() {
+        if (!loaded) return
+        findBar.visibility = View.VISIBLE
+        replaceRow.visibility = if (editMode) View.VISIBLE else View.GONE
+        val s = editor.selectionStart
+        val e = editor.selectionEnd
+        if (s != e && e - s < 200 && !editor.text.substring(minOf(s, e), maxOf(s, e)).contains('\n')) {
+            findInput.setText(editor.text.substring(minOf(s, e), maxOf(s, e)))
+        }
+        findInput.requestFocus()
+        findInput.setSelection(findInput.text.length)
+        getSystemService(InputMethodManager::class.java).showSoftInput(findInput, 0)
+        runFind(true, true)
+    }
+
+    private fun closeFind() {
+        findBar.visibility = View.GONE
+        clearMatchSpan()
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(findInput.windowToken, 0)
+        editor.requestFocus()
+    }
+
+    private fun clearMatchSpan() {
+        matchSpan?.let { editor.text.removeSpan(it) }
+        matchSpan = null
+    }
+
+    private fun matches(): List<Int> {
+        val q = findInput.text.toString()
+        if (q.isEmpty()) return emptyList()
+        val hay = editor.text.toString()
+        val out = ArrayList<Int>()
+        var i = 0
+        while (out.size < 50_000) {
+            val at = hay.indexOf(q, i, ignoreCase = !findCase)
+            if (at < 0) break
+            out.add(at)
+            i = at + maxOf(1, q.length)
+        }
+        return out
+    }
+
+    /** Re-count the matches; [jump] moves to the first match at / after the caret. */
+    private fun runFind(jump: Boolean, fromTyping: Boolean) {
+        val all = matches()
+        val q = findInput.text.length
+        if (all.isEmpty()) {
+            clearMatchSpan()
+            findCount.text = if (q == 0) "" else "0/0"
+            return
+        }
+        val caret = minOf(editor.selectionStart, editor.selectionEnd)
+        val idx = all.indexOfFirst { it >= caret }.let { if (it < 0) 0 else it }
+        showMatch(all, if (jump) idx else all.indexOfFirst { it >= caret }.coerceAtLeast(0), q)
+    }
+
+    private fun showMatch(all: List<Int>, idx: Int, len: Int) {
+        val at = all[idx]
+        clearMatchSpan()
+        matchSpan = BackgroundColorSpan((Themes.cur.accent and 0xFFFFFF) or 0x66000000).also {
+            editor.text.setSpan(it, at, at + len, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        editor.setSelection(at, at + len)
+        findCount.text = "${idx + 1}/${all.size}"
+        scroll.post { revealOffset(at) }
+    }
+
+    private fun findStep(forward: Boolean) {
+        val all = matches()
+        val len = findInput.text.length
+        if (all.isEmpty()) {
+            findCount.text = "0/0"
+            return
+        }
+        val cur = if (forward) minOf(editor.selectionStart, editor.selectionEnd) + (if (editor.hasSelection()) 1 else 0)
+        else minOf(editor.selectionStart, editor.selectionEnd) - 1
+        val idx = if (forward) all.indexOfFirst { it >= cur }.let { if (it < 0) 0 else it }
+        else all.indexOfLast { it <= cur }.let { if (it < 0) all.size - 1 else it }
+        showMatch(all, idx, len)
+    }
+
+    private fun replaceOne() {
+        if (!editMode) return
+        val q = findInput.text.toString()
+        if (q.isEmpty()) return
+        val s = minOf(editor.selectionStart, editor.selectionEnd)
+        val e = maxOf(editor.selectionStart, editor.selectionEnd)
+        if (e - s == q.length && editor.text.substring(s, e).equals(q, ignoreCase = !findCase)) {
+            clearMatchSpan()
+            editor.text.replace(s, e, replaceInput.text.toString())
+            editor.setSelection(s + replaceInput.text.length)
+        }
+        findStep(true)
+    }
+
+    private fun replaceAll() {
+        if (!editMode) return
+        val all = matches()
+        if (all.isEmpty()) return
+        clearMatchSpan()
+        val q = findInput.text.length
+        val rep = replaceInput.text.toString()
+        val src = editor.text.toString()
+        val sb = StringBuilder(src.length)
+        var last = 0
+        for (at in all) {
+            sb.append(src, last, at).append(rep)
+            last = at + q
+        }
+        sb.append(src, last, src.length)
+        editor.text.replace(0, editor.text.length, sb)
+        findCount.text = "Replaced ${all.size}"
     }
 
     // ------------------------------------------------------------------ jump start / end
@@ -977,7 +1241,7 @@ class CodeEditorActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        requestClose()
+        if (::findBar.isInitialized && findBar.visibility == View.VISIBLE) closeFind() else requestClose()
     }
 
     override fun onDestroy() {

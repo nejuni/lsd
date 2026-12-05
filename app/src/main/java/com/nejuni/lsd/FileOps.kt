@@ -1,4 +1,4 @@
-package com.lsd.io
+package com.nejuni.lsd
 
 import java.io.File
 import java.nio.file.Files
@@ -245,6 +245,7 @@ object FileOps {
                     continue
                 }
                 val before = p.errors
+                p.total += sizeOf(src) // rename failed (another storage): this one is a real copy
                 copyRec(src, dst, p, tick, 0)
                 if (p.errors == before) {
                     if (deleteTree(src)) p.okItems++ else p.errors++
@@ -259,6 +260,34 @@ object FileOps {
 
     /** Copy a file or folder tree to exactly [dst] (used for rename fallbacks). */
     fun copyTree(src: File, dst: File, p: Progress, tick: () -> Unit) = copyRec(src, dst, p, tick, 0)
+
+    /** Kernel-side copy (sendfile / copy_file_range): no data passes through the app's memory. */
+    private fun fastCopy(src: File, dst: File, p: Progress, tick: () -> Unit) {
+        java.io.FileInputStream(src).channel.use { inCh ->
+            java.io.FileOutputStream(dst).channel.use { outCh ->
+                val size = inCh.size()
+                var pos = 0L
+                while (pos < size) {
+                    val n = inCh.transferTo(pos, minOf(8L * 1024 * 1024, size - pos), outCh)
+                    if (n <= 0) break
+                    pos += n
+                    p.done += n
+                    tick()
+                }
+                if (pos < size) { // odd filesystems: plain buffered copy for the rest
+                    inCh.position(pos)
+                    val buf = java.nio.ByteBuffer.allocateDirect(1024 * 1024)
+                    while (inCh.read(buf) >= 0) {
+                        buf.flip()
+                        while (buf.hasRemaining()) outCh.write(buf)
+                        p.done += buf.limit()
+                        buf.clear()
+                        tick()
+                    }
+                }
+            }
+        }
+    }
 
     private fun copyRec(src: File, dst: File, p: Progress, tick: () -> Unit, depth: Int) {
         if (depth > MAX_DEPTH) {
@@ -284,9 +313,10 @@ object FileOps {
                 dst.setLastModified(src.lastModified())
             } else {
                 p.current = src.name
-                Vfs.openIn(src).use { input ->
+                if (src !is SafFile && dst !is SafFile) fastCopy(src, dst, p, tick)
+                else Vfs.openIn(src).use { input ->
                     Vfs.openOut(dst).use { output ->
-                        val buf = ByteArray(256 * 1024)
+                        val buf = ByteArray(1024 * 1024)
                         while (true) {
                             val n = input.read(buf)
                             if (n < 0) break

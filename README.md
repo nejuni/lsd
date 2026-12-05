@@ -3,7 +3,7 @@
 **A small, quiet file manager for Android, with two folders side by side and a video player built in.**
 
 lsd comes in 21 colour themes (Gruvbox dark by default) and has no ads. It is written in Kotlin
-(package `com.lsd.io`), runs on arm64 and armv7, and is ready for Android's 16 KB page size.
+(package `com.nejuni.lsd`, by [nejuni](mailto:ume@aster.cx)), runs on arm64 and armv7, and is ready for Android's 16 KB page size.
 
 > Open two folders. Move things between them. That's the whole idea.
 
@@ -12,7 +12,7 @@ lsd comes in 21 colour themes (Gruvbox dark by default) and has no ads. It is wr
 ## ✦ What it does
 
 - Shows **two folders at once** (tap a pane to make it the active one)
-- **Copy / Cut** from one pane into the other, with a progress notification
+- **Copy / Cut** from one pane into the other, with a themed progress bar inside the app and a notification
 - Delete, rename, create files and folders, search, sort
 - Look inside **ZIP and TAR** files, extract them, or make new ones
 - Open text and code files in a small **editor** with syntax colours
@@ -44,6 +44,8 @@ for streaming links in the player.
 ### Copy and move
 
 Pick **Cut** or **Copy** and lsd does it straight away, with no confirmation.
+A bar above the bottom toolbar shows the job name, the file being handled and the percentage, in the colours of your theme.
+Copies on the same storage are handed to the system's fast file copy, and moves inside one storage are instant renames.
 
 The destination is always the folder in the **other pane**. So open the target folder there first
 (the mirror arrows help). 
@@ -141,8 +143,11 @@ Common formats (`.txt`, `.md`, `.sh`, `.py`, `.kt`, `.java`, `.json`, `.js`, `.h
 
 - Files open in **view mode**, so scrolling and tapping don't pop up the keyboard
 - **Double-tap** the text or tap the **pencil** to edit. Tap the pencil again to go back.
-- Top bar: Undo, Redo, Save, Pencil, Jump (start / end of file) and a ⋮ menu (Select all, Copy all)
-- The ☰ menu has Go to line, Syntax, previous / next cursor position, Soft wrap and Read-only
+- **Hold** a word to select it, then drag the handles. Copy it from the pop-up bar or the ⋮ menu (**Copy selection**).
+- **Pinch** with two fingers to change the text size (it is remembered)
+- **Find & replace**: search as you type, jump with ▲ ▼, match case with **Aa**, and replace one or all (in edit mode)
+- Top bar: Undo, Redo, Save, Pencil, Jump (start / end of file) and a ⋮ menu (Select all, Copy, Find & replace, Paste)
+- The ☰ menu has Go to line, Find & replace, Syntax, previous / next cursor position, Soft wrap and Read-only
 - Line numbers, wrap markers, a highlighted current line, and a dot next to the file name when you have unsaved changes
 - Files over about 400 KB open without colours to stay fast
 

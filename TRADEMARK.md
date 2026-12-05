@@ -7,6 +7,7 @@
 The following are the property of the Owner and are **not** covered by the open-source license that applies to this repository's source code:
 
 - The project and app names, including "lsd"
+- The application ID / package name `com.nejuni.lsd` and the `com.nejuni` namespace
 - App icons, logos, and launcher/adaptive icon artwork
 - Other branding assets (wordmarks, splash art, promotional images, screenshots designed for marketing)
 
@@ -32,7 +33,7 @@ The source code is licensed under the license in the `LICENSE` file. That licens
 
 If you distribute a modified version of this project, you must:
 
-1. Remove or replace all Marks and Brand Assets with your own name and artwork
+1. Remove or replace all Marks and Brand Assets with your own name, artwork and application ID (replace `com.nejuni.lsd`)
 2. Make clear that your version is unofficial and not made by the Owner
 3. Keep the copyright and license notices required by the repository license
 

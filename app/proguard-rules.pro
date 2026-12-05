@@ -8,4 +8,4 @@
 -dontwarn java.lang.invoke.**
 # The mpv JNI layer looks up this object and its event callbacks by their JVM names.
 -keep class is.xyz.mpv.MPVLib { *; }
--keep class com.lsd.io.MpvPlayerActivity { *; }
+-keep class com.nejuni.lsd.MpvPlayerActivity { *; }

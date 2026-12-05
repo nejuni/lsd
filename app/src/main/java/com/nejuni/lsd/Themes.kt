@@ -1,4 +1,4 @@
-package com.lsd.io
+package com.nejuni.lsd
 
 import android.app.Activity
 import android.content.ComponentName
@@ -159,7 +159,7 @@ object Themes {
     private fun setLauncherIcon(ctx: Context, t: T) {
         try {
             val pm = ctx.packageManager
-            fun name(x: T) = ComponentName(ctx.packageName, "com.lsd.io.Icon_" + x.id)
+            fun name(x: T) = ComponentName(ctx.packageName, "com.nejuni.lsd.Icon_" + x.id)
             pm.setComponentEnabledSetting(name(t), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
             for (o in all) if (o !== t) {
                 val cn = name(o)
