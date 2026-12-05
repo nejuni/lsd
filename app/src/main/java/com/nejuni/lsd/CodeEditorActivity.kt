@@ -300,16 +300,15 @@ class CodeEditorActivity : Activity() {
             false
         }
         editor.setOnLongClickListener { view ->
-            if (editMode) showLineActions(view) else {
-                // hold to select: make sure the word under the finger really gets selected
-                editor.post {
-                    if (!editor.hasSelection()) selectWordAt(editor.getOffsetForPosition(downX, downY))
-                }
-                false
+            // hold to select (view AND edit mode): make sure the word under the finger really gets selected
+            editor.post {
+                if (!editor.hasSelection()) selectWordAt(editor.getOffsetForPosition(downX, downY))
             }
+            false
         }
         // view mode: tapping the text never opens the keyboard (only the pencil icon does)
         editor.setShowSoftInputOnFocus(false)
+        editor.onLineActions = { showLineActions(editor) }
         editor.refreshGutter()
         scroll.addView(editor, FrameLayout.LayoutParams(match, wrap))
         root.addView(scroll, LinearLayout.LayoutParams(match, 0, 1f))
@@ -346,6 +345,7 @@ class CodeEditorActivity : Activity() {
             }
 
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                invalidateMatches()
                 if (historyBusy || !loaded || s == null) return
                 val removed = pendingRemoved ?: return
                 pendingRemoved = null
@@ -581,7 +581,10 @@ class CodeEditorActivity : Activity() {
             menu.add(0, 1, 0, "Select all")
             menu.add(0, 2, 1, if (editor.hasSelection()) "Copy selection" else "Copy all")
             menu.add(0, 3, 2, "Find & replace")
-            if (editMode) menu.add(0, 4, 3, "Paste")
+            if (editMode) {
+                menu.add(0, 4, 3, "Paste")
+                menu.add(0, 5, 4, "Line actions…")
+            }
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> {
@@ -597,6 +600,7 @@ class CodeEditorActivity : Activity() {
                     }
                     3 -> openFind()
                     4 -> editor.onTextContextMenuItem(android.R.id.paste)
+                    5 -> showLineActions(editor)
                 }
                 true
             }
@@ -734,7 +738,10 @@ class CodeEditorActivity : Activity() {
         findInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, st: Int, cnt: Int, a: Int) {}
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, cnt: Int) {}
-            override fun afterTextChanged(s: Editable?) { runFind(true, true) }
+            override fun afterTextChanged(s: Editable?) {
+                highlightHandler.removeCallbacks(findTask)
+                highlightHandler.postDelayed(findTask, 160)
+            }
         })
         findInput.setOnEditorActionListener { _, _, _ -> findStep(true); true }
         return LinearLayout(this).apply {
@@ -773,24 +780,51 @@ class CodeEditorActivity : Activity() {
         matchSpan = null
     }
 
-    private fun matches(): List<Int> {
+    private var matchCache: List<Int>? = null
+    private var matchCapped = false
+    private val findTask = Runnable { runFind(true, true) }
+
+    private fun invalidateMatches() {
+        matchCache = null
+    }
+
+    /** All match offsets (cached until the text, the query or the case option changes; capped at 5000). */
+    private fun matchList(): List<Int> {
+        matchCache?.let { return it }
         val q = findInput.text.toString()
-        if (q.isEmpty()) return emptyList()
-        val hay = editor.text.toString()
         val out = ArrayList<Int>()
-        var i = 0
-        while (out.size < 50_000) {
-            val at = hay.indexOf(q, i, ignoreCase = !findCase)
-            if (at < 0) break
-            out.add(at)
-            i = at + maxOf(1, q.length)
+        matchCapped = false
+        if (q.isNotEmpty()) {
+            val hay = editor.text.toString()
+            var i = 0
+            while (true) {
+                val at = hay.indexOf(q, i, ignoreCase = !findCase)
+                if (at < 0) break
+                if (out.size >= MAX_MATCHES) { matchCapped = true; break }
+                out.add(at)
+                i = at + maxOf(1, q.length)
+            }
         }
+        matchCache = out
         return out
     }
 
+    private fun lowerBound(all: List<Int>, v: Int): Int {
+        var lo = 0
+        var hi = all.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (all[mid] < v) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    private fun countText(idx: Int, size: Int) = "${idx + 1}/$size${if (matchCapped) "+" else ""}"
+
     /** Re-count the matches; [jump] moves to the first match at / after the caret. */
     private fun runFind(jump: Boolean, fromTyping: Boolean) {
-        val all = matches()
+        invalidateMatches()
+        val all = matchList()
         val q = findInput.text.length
         if (all.isEmpty()) {
             clearMatchSpan()
@@ -798,8 +832,7 @@ class CodeEditorActivity : Activity() {
             return
         }
         val caret = minOf(editor.selectionStart, editor.selectionEnd)
-        val idx = all.indexOfFirst { it >= caret }.let { if (it < 0) 0 else it }
-        showMatch(all, if (jump) idx else all.indexOfFirst { it >= caret }.coerceAtLeast(0), q)
+        showMatch(all, lowerBound(all, caret).let { if (it >= all.size) 0 else it }, q)
     }
 
     private fun showMatch(all: List<Int>, idx: Int, len: Int) {
@@ -809,21 +842,20 @@ class CodeEditorActivity : Activity() {
             editor.text.setSpan(it, at, at + len, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         editor.setSelection(at, at + len)
-        findCount.text = "${idx + 1}/${all.size}"
+        findCount.text = countText(idx, all.size)
         scroll.post { revealOffset(at) }
     }
 
     private fun findStep(forward: Boolean) {
-        val all = matches()
+        val all = matchList()
         val len = findInput.text.length
         if (all.isEmpty()) {
             findCount.text = "0/0"
             return
         }
-        val cur = if (forward) minOf(editor.selectionStart, editor.selectionEnd) + (if (editor.hasSelection()) 1 else 0)
-        else minOf(editor.selectionStart, editor.selectionEnd) - 1
-        val idx = if (forward) all.indexOfFirst { it >= cur }.let { if (it < 0) 0 else it }
-        else all.indexOfLast { it <= cur }.let { if (it < 0) all.size - 1 else it }
+        val c = minOf(editor.selectionStart, editor.selectionEnd)
+        val idx = if (forward) lowerBound(all, if (editor.hasSelection()) c + 1 else c).let { if (it >= all.size) 0 else it }
+        else (lowerBound(all, c) - 1).let { if (it < 0) all.size - 1 else it }
         showMatch(all, idx, len)
     }
 
@@ -843,7 +875,7 @@ class CodeEditorActivity : Activity() {
 
     private fun replaceAll() {
         if (!editMode) return
-        val all = matches()
+        val all = matchList()
         if (all.isEmpty()) return
         clearMatchSpan()
         val q = findInput.text.length
@@ -857,6 +889,7 @@ class CodeEditorActivity : Activity() {
         }
         sb.append(src, last, src.length)
         editor.text.replace(0, editor.text.length, sb)
+        invalidateMatches()
         findCount.text = "Replaced ${all.size}"
     }
 
@@ -1250,6 +1283,7 @@ class CodeEditorActivity : Activity() {
     }
 
     companion object {
+        private const val MAX_MATCHES = 5000
         private const val MAX_EDIT_BYTES = 2L * 1024 * 1024
         private const val MAX_HIGHLIGHT_CHARS = 400_000
         private val io = Executors.newSingleThreadExecutor()
@@ -1334,6 +1368,7 @@ private class CodeEditText(context: Context) : EditText(context) {
     /** false = view mode: no soft keyboard, no typing, no cut / paste. */
     var editing = false
     var onCaretMoved: (() -> Unit)? = null
+    var onLineActions: (() -> Unit)? = null
 
     private var newlines = IntArray(256)
     private var newlineCount = 0
@@ -1355,6 +1390,9 @@ private class CodeEditText(context: Context) : EditText(context) {
         color = Themes.cur.hint
     }
     private val bandPaint = Paint().apply { color = Themes.cur.dialog }
+    private companion object {
+        const val ID_LINE = 0x4C494E45
+    }
     private val arrowPath = Path()
 
     init {
@@ -1369,7 +1407,14 @@ private class CodeEditText(context: Context) : EditText(context) {
                 return true
             }
 
-            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean = false
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                if (item.itemId == ID_LINE) {
+                    mode.finish()
+                    onLineActions?.invoke()
+                    return true
+                }
+                return false
+            }
             override fun onDestroyActionMode(mode: ActionMode) {}
         }
         customSelectionActionModeCallback = callback
@@ -1377,6 +1422,7 @@ private class CodeEditText(context: Context) : EditText(context) {
     }
 
     private fun trimMenu(menu: Menu) {
+        if (editing && menu.findItem(ID_LINE) == null) menu.add(0, ID_LINE, 100, "Line…")
         if (!editing) {
             menu.removeItem(android.R.id.cut)
             menu.removeItem(android.R.id.paste)

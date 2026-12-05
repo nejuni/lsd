@@ -75,7 +75,11 @@ object FileOps {
         return Listing(items, folders, files)
     }
 
-    /** Recursive, case-insensitive name search below [root]. Symlinked folders are not followed. */
+    /**
+     * Recursive, case-insensitive name search below [root]. Symlinked folders are not followed.
+     * On normal storage it walks the tree with NIO (file attributes come with the directory read, so there is
+     * no extra stat per file) and reports partial results through [onPartial] while it runs.
+     */
     fun search(
         root: File,
         query: String,
@@ -83,8 +87,64 @@ object FileOps {
         sort: Int,
         reverse: Boolean,
         cancelled: () -> Boolean,
+        onPartial: ((Listing) -> Unit)? = null,
     ): Listing {
-        val q = query.lowercase(Locale.getDefault())
+        if (root is SafFile) return searchSaf(root, query, showHidden, sort, reverse, cancelled)
+        val cmp = comparator(sort, reverse)
+        val items = ArrayList<Entry>()
+        var folders = 0
+        var files = 0
+        var lastPartial = android.os.SystemClock.elapsedRealtime()
+        val rootPath = root.toPath()
+
+        fun hit(file: File, dir: Boolean, attrs: java.nio.file.attribute.BasicFileAttributes) {
+            items.add(Entry(file, dir, false, attrs.lastModifiedTime().toMillis(), if (dir) 0L else attrs.size()))
+            if (dir) folders++ else files++
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (onPartial != null && now - lastPartial > 250) {
+                lastPartial = now
+                val snap = ArrayList(items)
+                snap.sortWith(cmp)
+                onPartial(Listing(snap, folders, files))
+            }
+        }
+
+        try {
+            Files.walkFileTree(
+                rootPath, java.util.EnumSet.noneOf(java.nio.file.FileVisitOption::class.java), MAX_DEPTH,
+                object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                    override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                        if (cancelled() || items.size >= MAX_HITS) return java.nio.file.FileVisitResult.TERMINATE
+                        if (dir != rootPath) {
+                            val name = dir.fileName?.toString() ?: ""
+                            if (!showHidden && name.startsWith(".")) return java.nio.file.FileVisitResult.SKIP_SUBTREE
+                            if (name.contains(query, ignoreCase = true)) hit(dir.toFile(), true, attrs)
+                        }
+                        return java.nio.file.FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                        if (items.size >= MAX_HITS || cancelled()) return java.nio.file.FileVisitResult.TERMINATE
+                        val name = file.fileName?.toString() ?: return java.nio.file.FileVisitResult.CONTINUE
+                        if (!showHidden && name.startsWith(".")) return java.nio.file.FileVisitResult.CONTINUE
+                        if (name.contains(query, ignoreCase = true)) {
+                            val f = file.toFile()
+                            hit(f, attrs.isDirectory || (attrs.isSymbolicLink && f.isDirectory), attrs)
+                        }
+                        return java.nio.file.FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFileFailed(file: java.nio.file.Path, exc: java.io.IOException): java.nio.file.FileVisitResult =
+                        java.nio.file.FileVisitResult.CONTINUE
+                },
+            )
+        } catch (_: Throwable) {
+        }
+        items.sortWith(cmp)
+        return Listing(items, folders, files)
+    }
+
+    private fun searchSaf(root: File, query: String, showHidden: Boolean, sort: Int, reverse: Boolean, cancelled: () -> Boolean): Listing {
         val items = ArrayList<Entry>()
         var folders = 0
         var files = 0
@@ -93,18 +153,18 @@ object FileOps {
         var visited = 0
         while (stack.isNotEmpty() && items.size < MAX_HITS && !cancelled()) {
             // Termux folders can contain symlink loops that cannot be detected: cap the walk
-            if (root is SafFile && ++visited > MAX_SAF_DIRS) break
+            if (++visited > MAX_SAF_DIRS) break
             val d = stack.removeAt(stack.size - 1)
             val kids = d.listFiles() ?: continue
             for (f in kids) {
                 if (!showHidden && f.name.startsWith(".")) continue
                 val isDir = f.isDirectory
-                if (f.name.lowercase(Locale.getDefault()).contains(q)) {
+                if (f.name.contains(query, ignoreCase = true)) {
                     items.add(Entry(f, isDir, false, f.lastModified(), if (isDir) 0L else f.length()))
                     if (isDir) folders++ else files++
                     if (items.size >= MAX_HITS) break
                 }
-                if (isDir && !isLink(f)) stack.add(f)
+                if (isDir) stack.add(f)
             }
         }
         items.sortWith(comparator(sort, reverse))

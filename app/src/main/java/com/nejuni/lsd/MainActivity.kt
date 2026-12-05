@@ -655,7 +655,7 @@ class MainActivity : Activity() {
         infoText.text = if (active.selected.isNotEmpty()) {
             "${active.selected.size} selected"
         } else if (active.searching) {
-            "Search \"${active.searchQuery}\": ${active.folders + active.files} found"
+            "Search \"${active.searchQuery}\": ${active.folders + active.files} found" + (if (active.searchBusy) " · searching…" else "")
         } else if (active.isArchivePreview) {
             "Folders: ${active.folders}  Files: ${active.files}" +
                 (if (active.archiveTruncated) "  Preview limited" else "")

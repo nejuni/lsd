@@ -65,7 +65,8 @@ Bookmark any file or folder from the right-swipe menu. Swipe a bookmark left to 
 
 ### The ⋮ menu (top right)
 
-- **Search**: looks for names containing your text, in the current folder and everything below it
+- **Search**: looks for names containing your text, in the current folder and everything below it.
+  Results appear while it is still looking, and the header says "searching…" until it is done
 - **Select all**
 - **Sort**: by name, size, date or type, with a reverse option. Folders always stay on top.
 - **Set as Home**: the pane starts in this folder, with this sort order, every time the app opens.
@@ -143,7 +144,7 @@ Common formats (`.txt`, `.md`, `.sh`, `.py`, `.kt`, `.java`, `.json`, `.js`, `.h
 
 - Files open in **view mode**, so scrolling and tapping don't pop up the keyboard
 - **Double-tap** the text or tap the **pencil** to edit. Tap the pencil again to go back.
-- **Hold** a word to select it, then drag the handles. Copy it from the pop-up bar or the ⋮ menu (**Copy selection**).
+- **Hold** a word to select it, in view mode and in edit mode, then drag the handles. The pop-up bar has Copy, Select all and (when editing) Cut, Paste and **Line…** for line actions. **Copy selection** is also in the ⋮ menu.
 - **Pinch** with two fingers to change the text size (it is remembered)
 - **Find & replace**: search as you type, jump with ▲ ▼, match case with **Aa**, and replace one or all (in edit mode)
 - Top bar: Undo, Redo, Save, Pencil, Jump (start / end of file) and a ⋮ menu (Select all, Copy, Find & replace, Paste)

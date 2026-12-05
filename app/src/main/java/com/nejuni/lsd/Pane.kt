@@ -41,6 +41,10 @@ class Pane(
         private set
     val searching: Boolean get() = searchQuery != null
 
+    /** True while a recursive search is still walking the folders. */
+    @Volatile var searchBusy = false
+        private set
+
     private val adapter = FileAdapter(this)
     private val back = ArrayList<LocationState>()
     private val fwd = ArrayList<LocationState>()
@@ -99,6 +103,7 @@ class Pane(
         val q = searchQuery
         val archive = archiveLocation
         val executor = if (archive != null) Bg.archiveIo else Bg.io
+        searchBusy = archive == null && q != null
         executor.execute {
             val l = try {
                 if (archive != null) ArchiveOps.list(
@@ -111,13 +116,16 @@ class Pane(
                     },
                 )
                 else if (q == null) FileOps.list(d, hidden, sk, sr)
-                else FileOps.search(d, q, hidden, sk, sr) { g != gen }
+                else FileOps.search(d, q, hidden, sk, sr, { g != gen }) { partial ->
+                    Bg.main.post { if (g == gen) applyListing(partial, false) }
+                }
             } catch (e: Throwable) {
                 if (archive != null) Bg.main.post { if (g == gen) act.showArchiveError(e.message) }
                 Listing(emptyList(), 0, 0)
             }
             Bg.main.post {
                 if (g != gen) return@post
+                searchBusy = false
                 applyListing(l, resetScroll)
             }
         }
