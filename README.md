@@ -65,8 +65,10 @@ Bookmark any file or folder from the right-swipe menu. Swipe a bookmark left to 
 
 ### The ⋮ menu (top right)
 
-- **Search**: looks for names containing your text, in the current folder and everything below it.
-  Results appear while it is still looking, and the header says "searching…" until it is done
+- **Search**: pick **File** (names containing your text) or **In-file** (text inside files), in the current folder
+  and everything below it. In-file search skips binary and very large (over 8 MB) files, reads several files at once
+  and shows the first matching line number. Results appear while it is still looking, and the header says
+  "searching…" until it is done. In-file search is not available inside the Termux folder.
 - **Select all**
 - **Sort**: by name, size, date or type, with a reverse option. Folders always stay on top.
 - **Set as Home**: the pane starts in this folder, with this sort order, every time the app opens.

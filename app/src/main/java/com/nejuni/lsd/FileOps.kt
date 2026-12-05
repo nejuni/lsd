@@ -171,6 +171,140 @@ object FileOps {
         return Listing(items, folders, files)
     }
 
+    private val BINARY_EXT = setOf(
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "ico", "heic", "heif", "avif", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus",
+        "mp4", "mkv", "webm", "avi", "mov", "m4v", "3gp", "ts", "zip", "tar", "gz", "xz", "bz2", "7z", "rar", "apk", "apks", "xapk",
+        "jar", "dex", "so", "bin", "iso", "img", "pdf", "ttf", "otf", "woff", "woff2", "class", "o", "a", "db", "sqlite", "odex", "vdex",
+        "art", "oat", "ogv", "mpg", "mpeg", "wmv", "flv", "wma", "mka", "doc", "xls", "ppt", "docx", "xlsx", "pptx",
+    )
+    private const val MAX_CONTENT_BYTES = 8L * 1024 * 1024
+    private const val CHUNK = 256 * 1024
+
+    private fun lowerByte(b: Byte): Byte = if (b in 65..90) (b + 32).toByte() else b
+
+    /** First line (1-based) of [needle] (ASCII letters match any case) in [file], or -1. Binary files are skipped. */
+    private fun firstLineWith(file: File, needle: ByteArray, buf: ByteArray): Int {
+        java.io.FileInputStream(file).use { ins ->
+            var carry = 0
+            var lines = 0
+            var first = true
+            val n0 = needle[0]
+            while (true) {
+                val n = ins.read(buf, carry, CHUNK)
+                if (n < 0) return -1
+                val len = carry + n
+                if (first) {
+                    first = false
+                    for (i in 0 until minOf(len, 4096)) if (buf[i].toInt() == 0) return -1 // binary
+                }
+                var i = 0
+                val last = len - needle.size
+                while (i <= last) {
+                    if (lowerByte(buf[i]) == n0) {
+                        var j = 1
+                        while (j < needle.size && lowerByte(buf[i + j]) == needle[j]) j++
+                        if (j == needle.size) {
+                            var l = lines + 1
+                            for (k in 0 until i) if (buf[k].toInt() == 10) l++
+                            return l
+                        }
+                    }
+                    i++
+                }
+                val keep = minOf(needle.size - 1, len)
+                val drop = len - keep
+                for (k in 0 until drop) if (buf[k].toInt() == 10) lines++
+                System.arraycopy(buf, drop, buf, 0, keep)
+                carry = keep
+            }
+        }
+    }
+
+    /**
+     * "In file" search: finds files whose text contains [query] (like ripgrep: binary and huge files are skipped,
+     * several files are read in parallel, results stream in through [onPartial]). The row shows the first matching line.
+     */
+    fun searchContent(
+        root: File,
+        query: String,
+        showHidden: Boolean,
+        sort: Int,
+        reverse: Boolean,
+        cancelled: () -> Boolean,
+        onPartial: ((Listing) -> Unit)? = null,
+    ): Listing {
+        if (root is SafFile || query.isEmpty()) return Listing(emptyList(), 0, 0)
+        val needle = query.toByteArray(Charsets.UTF_8).also { for (i in it.indices) it[i] = lowerByte(it[i]) }
+        val cmp = comparator(sort, reverse)
+        val items = ArrayList<Entry>()
+        var lastPartial = android.os.SystemClock.elapsedRealtime()
+        val workers = 3
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(workers)
+        val permits = java.util.concurrent.Semaphore(workers * 8)
+        val buffers = ThreadLocal.withInitial { ByteArray(CHUNK + needle.size) }
+        val rootPath = root.toPath()
+
+        fun report(file: File, line: Int, attrs: java.nio.file.attribute.BasicFileAttributes) {
+            synchronized(items) {
+                if (items.size >= MAX_HITS) return
+                items.add(Entry(file, false, false, attrs.lastModifiedTime().toMillis(), attrs.size(), "${file.name}  ·  line $line"))
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (onPartial != null && now - lastPartial > 250) {
+                    lastPartial = now
+                    val snap = ArrayList(items)
+                    snap.sortWith(cmp)
+                    onPartial(Listing(snap, 0, snap.size))
+                }
+            }
+        }
+
+        try {
+            Files.walkFileTree(
+                rootPath, java.util.EnumSet.noneOf(java.nio.file.FileVisitOption::class.java), MAX_DEPTH,
+                object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                    override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                        if (cancelled() || items.size >= MAX_HITS) return java.nio.file.FileVisitResult.TERMINATE
+                        if (dir != rootPath && !showHidden && (dir.fileName?.toString() ?: "").startsWith(".")) return java.nio.file.FileVisitResult.SKIP_SUBTREE
+                        return java.nio.file.FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                        if (items.size >= MAX_HITS || cancelled()) return java.nio.file.FileVisitResult.TERMINATE
+                        if (!attrs.isRegularFile || attrs.size() == 0L || attrs.size() > MAX_CONTENT_BYTES) return java.nio.file.FileVisitResult.CONTINUE
+                        val name = file.fileName?.toString() ?: return java.nio.file.FileVisitResult.CONTINUE
+                        if (!showHidden && name.startsWith(".")) return java.nio.file.FileVisitResult.CONTINUE
+                        if (name.substringAfterLast('.', "").lowercase(Locale.ROOT) in BINARY_EXT) return java.nio.file.FileVisitResult.CONTINUE
+                        permits.acquire()
+                        pool.execute {
+                            try {
+                                if (!cancelled() && items.size < MAX_HITS) {
+                                    val f = file.toFile()
+                                    val line = try { firstLineWith(f, needle, buffers.get()!!) } catch (_: Throwable) { -1 }
+                                    if (line > 0) report(f, line, attrs)
+                                }
+                            } finally {
+                                permits.release()
+                            }
+                        }
+                        return java.nio.file.FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFileFailed(file: java.nio.file.Path, exc: java.io.IOException): java.nio.file.FileVisitResult =
+                        java.nio.file.FileVisitResult.CONTINUE
+                },
+            )
+        } catch (_: Throwable) {
+        }
+        try {
+            permits.acquire(workers * 8) // wait for the files still being read
+        } catch (_: Throwable) {
+        }
+        pool.shutdown()
+        val out = synchronized(items) { ArrayList(items) }
+        out.sortWith(cmp)
+        return Listing(out, 0, out.size)
+    }
+
     private const val MAX_HITS = 3000
     private const val MAX_SAF_DIRS = 20000
     private const val MAX_DEPTH = 64

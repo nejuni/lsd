@@ -655,7 +655,7 @@ class MainActivity : Activity() {
         infoText.text = if (active.selected.isNotEmpty()) {
             "${active.selected.size} selected"
         } else if (active.searching) {
-            "Search \"${active.searchQuery}\": ${active.folders + active.files} found" + (if (active.searchBusy) " · searching…" else "")
+            "Search ${if (active.searchContent) "in files " else ""}\"${active.searchQuery}\": ${active.folders + active.files} found" + (if (active.searchBusy) " · searching…" else "")
         } else if (active.isArchivePreview) {
             "Folders: ${active.folders}  Files: ${active.files}" +
                 (if (active.archiveTruncated) "  Preview limited" else "")
@@ -1451,16 +1451,34 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_SEARCH
         }
-        val box = FrameLayout(this).apply {
+        val modeFile = RadioButton(this).apply { text = "File"; id = View.generateViewId() }
+        val modeContent = RadioButton(this).apply { text = "In-file"; id = View.generateViewId() }
+        val modes = android.widget.RadioGroup(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(modeFile)
+            addView(modeContent, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(24) })
+            check(if (pane.searching && pane.searchContent) modeContent.id else modeFile.id)
+        }
+        input.hint = "Name contains…"
+        modes.setOnCheckedChangeListener { _, checked ->
+            input.hint = if (checked == modeContent.id) "Text inside files…" else "Name contains…"
+        }
+        input.hint = if (pane.searching && pane.searchContent) "Text inside files…" else "Name contains…"
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(4), dp(24), 0)
-            addView(input, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            addView(modes)
+            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         val b = AlertDialog.Builder(this)
             .setTitle("Search in " + (if (pane.dir.name.isEmpty()) "/" else pane.dir.name))
             .setView(box)
             .setPositiveButton("Search") { _, _ ->
                 val q = input.text.toString().trim()
-                if (q.isEmpty()) pane.clearSearch() else pane.startSearch(q)
+                val inFiles = modes.checkedRadioButtonId == modeContent.id
+                if (q.isEmpty()) pane.clearSearch()
+                else if (inFiles && pane.dir is SafFile) toast("In-file search isn't available in the Termux folder")
+                else pane.startSearch(q, inFiles)
             }
             .setNegativeButton("Cancel", null)
         if (pane.searching) b.setNeutralButton("Clear") { _, _ -> pane.clearSearch() }

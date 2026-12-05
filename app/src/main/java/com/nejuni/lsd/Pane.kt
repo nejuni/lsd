@@ -41,6 +41,10 @@ class Pane(
         private set
     val searching: Boolean get() = searchQuery != null
 
+    /** true = the search looks inside files, false = file names */
+    var searchContent = false
+        private set
+
     /** True while a recursive search is still walking the folders. */
     @Volatile var searchBusy = false
         private set
@@ -101,6 +105,7 @@ class Pane(
         val sk = sortKey
         val sr = sortReverse
         val q = searchQuery
+        val inFiles = searchContent
         val archive = archiveLocation
         val executor = if (archive != null) Bg.archiveIo else Bg.io
         searchBusy = archive == null && q != null
@@ -116,6 +121,9 @@ class Pane(
                     },
                 )
                 else if (q == null) FileOps.list(d, hidden, sk, sr)
+                else if (inFiles) FileOps.searchContent(d, q, hidden, sk, sr, { g != gen }) { partial ->
+                    Bg.main.post { if (g == gen) applyListing(partial, false) }
+                }
                 else FileOps.search(d, q, hidden, sk, sr, { g != gen }) { partial ->
                     Bg.main.post { if (g == gen) applyListing(partial, false) }
                 }
@@ -157,7 +165,8 @@ class Pane(
         sortReverse = reverse
     }
 
-    fun startSearch(query: String) {
+    fun startSearch(query: String, inFiles: Boolean = false) {
+        searchContent = inFiles
         searchQuery = query
         selected.clear()
         load(true)
