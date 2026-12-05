@@ -335,19 +335,39 @@ class Pane(
         }
     }
 
+    /**
+     * Tap on a row's icon. Outside selection mode it behaves exactly like tapping the row.
+     * In selection mode a plain file is played / opened and the selection is left untouched, so you
+     * can look at a file, come back and keep sorting. Folders and archives would navigate away
+     * (which drops the selection), so for those the icon just toggles selection like the rest of the row.
+     */
+    fun onIconClick(e: Entry, pos: Int) {
+        if (selected.isEmpty() || archiveLocation != null || e.isParent || e.isDir) {
+            onClick(e, pos)
+            return
+        }
+        act.setActive(this)
+        val ext = e.file.extension.lowercase()
+        if (ext == ArchiveOps.ZIP || ext == ArchiveOps.TAR) toggle(e, pos) else act.openFile(e.file)
+    }
+
     fun onLongClick(e: Entry, pos: Int) {
         act.setActive(this)
         if (!isArchivePreview && !e.isParent) toggle(e, pos)
     }
 
     private fun toggle(e: Entry, pos: Int) {
-        if (!selected.remove(e.file.path)) selected.add(e.file.path)
+        if (!selected.remove(e.file.path)) {
+            act.onSelectionStarting(this)
+            selected.add(e.file.path)
+        }
         adapter.notifyItemChanged(pos)
         act.onSelectionChanged()
     }
 
     fun selectAll() {
         if (isArchivePreview) return
+        act.onSelectionStarting(this)
         entries.filter { !it.isParent }.forEach { selected.add(it.file.path) }
         adapter.notifyDataSetChanged()
         act.onSelectionChanged()
