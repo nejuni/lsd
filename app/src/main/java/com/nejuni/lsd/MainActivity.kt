@@ -1407,10 +1407,12 @@ class MainActivity : Activity() {
     /** Long-press "+": ask for a folder path (keyboard opens at once) and show it in the left pane. */
     private fun showGoToFolderDialog() {
         if (!panesReady) return
+        // read the pane path first: inside EditText.apply, "left" would mean the view's own left edge (an Int)
+        val startPath = this.left.displayPath
         val input = EditText(this).apply {
             hint = "/storage/emulated/0/Music"
             setSingleLine(true)
-            setText(left.displayPath)
+            setText(startPath)
             selectAll()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
