@@ -1,4 +1,4 @@
-package com.nejuni.lsd
+package com.lsd.io
 
 import android.content.ContentResolver
 import android.content.Context

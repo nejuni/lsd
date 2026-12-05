@@ -1,4 +1,4 @@
-package com.nejuni.lsd
+package com.lsd.io
 
 import android.app.Notification
 import android.app.NotificationChannel

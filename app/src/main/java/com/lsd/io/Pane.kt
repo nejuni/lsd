@@ -1,4 +1,4 @@
-package com.nejuni.lsd
+package com.lsd.io
 
 import android.view.MotionEvent
 import android.view.View

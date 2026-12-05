@@ -1,15 +1,15 @@
 # lsd
 
-**An open-source file manager similar to mt-manager for Android. Its small, with two folders side by side and a video player built in.**
+**A small, quiet file manager for Android, with two folders side by side and a video player built in.**
 
 lsd comes in 21 colour themes (Gruvbox dark by default) and has no ads. It is written in Kotlin
-(package `com.nejuni.lsd`), runs on arm64 and armv7, and is ready for Android's 16 KB page size.
+(package `com.lsd.io`), runs on arm64 and armv7, and is ready for Android's 16 KB page size.
 
 > Open two folders. Move things between them. That's the whole idea.
 
 ---
 
-##  What it does
+## ✦ What it does
 
 - Shows **two folders at once** (tap a pane to make it the active one)
 - **Copy / Cut** from one pane into the other, with a progress notification
@@ -27,7 +27,7 @@ for streaming links in the player.
 
 ---
 
-##  Getting around
+## ✦ Getting around
 
 ### Swipes
 
@@ -43,11 +43,10 @@ for streaming links in the player.
 
 ### Copy and move
 
-Pick **Cut** or **Copy** and lsd asks you straight away, for example:
-*"Do you want to move file X into /storage/emulated/0/ ?"*
+Pick **Cut** or **Copy** and lsd does it straight away, with no confirmation.
 
 The destination is always the folder in the **other pane**. So open the target folder there first
-(the mirror arrows help). Press OK to start, Cancel to do nothing.
+(the mirror arrows help). 
 
 ### The bottom bar
 
@@ -81,7 +80,7 @@ Tap the folder path at the top to copy it.
 
 ---
 
-##  Player
+## ✦ Player
 
 Tap a video or audio file and it opens in the built-in player (powered by mpv).
 
@@ -97,7 +96,7 @@ Tap a video or audio file and it opens in the built-in player (powered by mpv).
 - Tap once to show or hide the controls
 - Double-tap the **left or right edge** to jump 10 seconds back or forward, or the **middle** to play / pause
 - Swipe **sideways** to scrub through the video
-- Swipe **up or down** on the left side for brightness, on the right side for volume
+- Swipe **up or down** on the left side for brightness, on the right side for volume. Both follow Android's own settings, so they stay as you left them. Brightness sync needs the "Modify system settings" permission, which lsd asks for once.
 
 **Good to know**
 
@@ -110,7 +109,7 @@ Tap a video or audio file and it opens in the built-in player (powered by mpv).
 
 ---
 
-##  Files from other apps
+## ✦ Files from other apps
 
 **Send to lsd** appears in other apps' share sheets. **Copy to lsd temp** appears in the "Open with" list.
 Both do the same thing, for any file type, one file or many.
@@ -123,7 +122,7 @@ You can always get back to it from the ⋮ menu → **Shared files**.
 
 ---
 
-##  Archives
+## ✦ Archives
 
 - **Open:** tap a `.zip` or `.tar` to see the names inside. lsd only reads the file list; nothing is extracted.
   Big listings load in the background and are capped so the pane stays smooth.
@@ -134,7 +133,7 @@ You can always get back to it from the ⋮ menu → **Shared files**.
 
 ---
 
-##  Text editor
+## ✦ Text editor
 
 Tap a text or code file, a shell dotfile such as `.bashrc`, or any file with no extension.
 Common formats (`.txt`, `.md`, `.sh`, `.py`, `.kt`, `.java`, `.json`, `.js`, `.html`, `.css`, `.xml`, `.yaml`,
@@ -149,7 +148,7 @@ Common formats (`.txt`, `.md`, `.sh`, `.py`, `.kt`, `.java`, `.json`, `.js`, `.h
 
 ---
 
-##  File information
+## ✦ File information
 
 Name, Parent, Type, Size, Modified, Permissions (like `drwxrws---(2770)`), Owner, Group and, for folders,
 how many files and folders are inside. Tap any value to copy it.
@@ -161,7 +160,7 @@ If you select several items, you get the combined totals instead: counts, total 
 
 ---
 
-##  Termux
+## ✦ Termux
 
 Termux keeps its files in a place no other app can open directly, so lsd asks Termux politely.
 
@@ -178,7 +177,7 @@ Termux has to be installed, and you can revoke the permission any time in Androi
 
 ---
 
-##  Good to know
+## ✦ Good to know
 
 - Name clashes when pasting are renamed automatically, like `name (1).ext`
 - **Delete is permanent.** There's no trash, and it never follows symlinks.
@@ -186,7 +185,7 @@ Termux has to be installed, and you can revoke the permission any time in Androi
 
 ---
 
-##  Building it
+## ✦ Building it
 
 The easiest way is GitHub Actions.
 
@@ -219,15 +218,17 @@ AGP 9 needs Gradle 9.6 or newer, JDK 17 and build-tools 36.0.0. It compiles Kotl
 
 ---
 
-##  Themes
+## ✦ Themes
 
 Open the ⋮ menu → **Themes** and tap one. The whole app changes at once: file manager, dialogs, menus,
 the text editor, the audio / video / stream player, and the **launcher icon** too.
 
-- **Lsd Gruvbox (original)** with yellow folders, plus all 20 themes as Black, White, Default, Catppuccin
+- **Lsd Gruvbox (original)** with yellow folders, plus all 20 themes from
+  [eza-themes](https://github.com/eza-community/eza-themes): Black, White, Default, Catppuccin
   (Latte, Frappé, Macchiato, Mocha), Dracula, Frosty, Gruvbox (Dark, Light), Kanagawa (Dragon, Lotus, Wave),
   One Dark, Rosé Pine (Dawn, Moon, regular), Solarized Dark and Tokyo Night.
-- Folder, text and accent colours come from each theme's file.
+- Folder, text and accent colours come from each theme's file. eza themes only colour text, so the
+  backgrounds are matched to each theme's own palette.
 - Your choice is remembered. Both panes stay in the folders they were in.
 - The launcher icon is switched with Android's component aliases. Some launchers redraw the icon, and a
   shortcut you pinned to the home screen may disappear after a switch. Just pin it again.
@@ -237,9 +238,9 @@ the text editor, the audio / video / stream player, and the **launcher icon** to
 
 ---
 
-##  Credits and licence
+## ✦ Credits and licence
 
 - Video and audio playback uses the [mpv-android](https://github.com/mpv-android/mpv-android) JNI bridge.
   Its licence is in `MPV-ANDROID-LICENSE`.
-- The code is **GPLv3** (see `LICENSE`).
+- The code is **GPLv3** (see `LICENSE`). Icons and branding are not covered by it; see `TRADEMARK.md`.
 - Please be kind. See `CODE_OF_CONDUCT.md`.

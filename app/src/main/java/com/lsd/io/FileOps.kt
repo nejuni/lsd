@@ -1,4 +1,4 @@
-package com.nejuni.lsd
+package com.lsd.io
 
 import java.io.File
 import java.nio.file.Files

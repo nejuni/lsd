@@ -1,4 +1,4 @@
-package com.nejuni.lsd
+package com.lsd.io
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -76,6 +76,34 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
     private val hideGestureText = Runnable { if (::gestureText.isInitialized) gestureText.visibility = View.GONE }
     private val pendingSingleTap = Runnable { toggleControls() }
     private val hideUnlock = Runnable { if (::unlockButton.isInitialized) unlockButton.visibility = View.GONE }
+
+    /** The phone's current brightness setting (0..1). */
+    private fun systemBrightness(): Float = try {
+        android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
+    } catch (_: Throwable) {
+        0.5f
+    }
+
+    /** Keeps Android's own brightness setting in sync with the swipe (needs the "Modify system settings" permission). */
+    private fun saveSystemBrightness(b: Float) {
+        try {
+            if (android.provider.Settings.System.canWrite(this)) {
+                android.provider.Settings.System.putInt(
+                    contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, (b * 255).roundToInt().coerceIn(1, 255)
+                )
+            } else {
+                val prefs = getSharedPreferences("lsd", MODE_PRIVATE)
+                if (!prefs.getBoolean("askedWriteSettings", false)) {
+                    prefs.edit().putBoolean("askedWriteSettings", true).apply()
+                    android.widget.Toast.makeText(this, "Allow \"Modify system settings\" to sync brightness with Android", android.widget.Toast.LENGTH_LONG).show()
+                    startActivity(
+                        Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.parse("package:$packageName"))
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.apply(this)
@@ -311,7 +339,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
                 maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 pendingSeek = -1.0
                 lastSeekAt = 0L
-                startBrightness = window.attributes.screenBrightness.takeIf { it >= 0f } ?: 0.5f
+                startBrightness = window.attributes.screenBrightness.takeIf { it >= 0f } ?: systemBrightness()
                 gestureAxis = 0
                 return true
             }
@@ -344,6 +372,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
                     if (downX < player.width / 2f) {
                         val brightness = (startBrightness + amount).coerceIn(0.02f, 1f)
                         window.attributes = window.attributes.apply { screenBrightness = brightness }
+                        saveSystemBrightness(brightness)
                         showGestureText("Brightness ${((brightness * 100).roundToInt())}%")
                     } else if (maxVolume > 0) {
                         val volume = (startVolume + amount * maxVolume).roundToInt().coerceIn(0, maxVolume)

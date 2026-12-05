@@ -1,4 +1,4 @@
-package com.nejuni.lsd
+package com.lsd.io
 
 import android.Manifest
 import android.app.Activity
@@ -676,8 +676,7 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Cut / Copy: ask whether to move / copy [f] into the folder the OTHER pane is showing, and do it on OK.
-     * Cancel leaves everything (including the selection) as it was.
+     * Cut / Copy: move / copy [f] straight into the folder the OTHER pane is showing (no prompt).
      */
     private fun askTransfer(f: List<File>, cut: Boolean) {
         if (!panesReady || f.isEmpty()) return
@@ -686,17 +685,8 @@ class MainActivity : Activity() {
             toast("Open another folder in the other pane first")
             return
         }
-        val what = if (f.size == 1) (if (f[0].isDirectory) "folder " else "file ") + f[0].name else "${f.size} items"
-        val destPath = if (dest.path.endsWith("/")) dest.path else dest.path + "/"
-        AlertDialog.Builder(this)
-            .setTitle(if (cut) "Move" else "Copy")
-            .setMessage("Do you want to ${if (cut) "move" else "copy"} $what into $destPath ?")
-            .setPositiveButton("OK") { _, _ ->
-                if (panesReady) active.clearSelection()
-                OpService.start(this, f.map { it.path }, dest.path, cut)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        if (panesReady) active.clearSelection()
+        OpService.start(this, f.map { it.path }, dest.path, cut)
     }
 
     private fun isArchiveFile(file: File): Boolean =
