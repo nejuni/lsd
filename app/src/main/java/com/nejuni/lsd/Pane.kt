@@ -357,13 +357,17 @@ class Pane(
     }
 
     private fun toggle(e: Entry, pos: Int) {
-        if (!selected.remove(e.file.path)) selected.add(e.file.path)
+        if (!selected.remove(e.file.path)) {
+            act.onSelectionStarting(this)
+            selected.add(e.file.path)
+        }
         adapter.notifyItemChanged(pos)
         act.onSelectionChanged()
     }
 
     fun selectAll() {
         if (isArchivePreview) return
+        act.onSelectionStarting(this)
         entries.filter { !it.isParent }.forEach { selected.add(it.file.path) }
         adapter.notifyDataSetChanged()
         act.onSelectionChanged()
