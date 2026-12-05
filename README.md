@@ -56,9 +56,10 @@ From left to right:
 
 - **V**: type or paste a link and stream audio or video in the player
 - **H**: your last nine folders and your bookmarks
-- **+**: create a file or folder in the active pane. Type a name for a file, end it with `/` for a folder.
+- **+**: tap to create a file or folder in the active pane. **Long-press** it to type a folder path and open it in the left pane.
+  To create: type a name for a file, end it with `/` for a folder.
   `a/b/c/` and `a/b.txt` create the missing parent folders too.
-- **Mirror arrows**: make the *other* pane jump to the folder you're in
+- **Mirror arrows**: make the *other* pane jump to the folder you're in. While you are searching, it runs the same search in the other pane too, so both panes list the results
 - **Up**: go to the parent folder
 
 Bookmark any file or folder from the right-swipe menu. Swipe a bookmark left to remove it.

@@ -128,6 +128,11 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.btnUp).setOnClickListener { if (panesReady) active.goUp() }
         // "+" : new file / folder in the active pane
         findViewById<View>(R.id.btnAdd).setOnClickListener { showCreateDialog() }
+        // long-press "+": type a folder path and open it in the left pane
+        findViewById<View>(R.id.btnAdd).setOnLongClickListener {
+            showGoToFolderDialog()
+            true
+        }
         // arrows: show the active pane's folder in the other pane too
         findViewById<View>(R.id.btnSwap).setOnClickListener { mirrorToOtherPane() }
 
@@ -1399,10 +1404,49 @@ class MainActivity : Activity() {
     }
 
     /** Bottom-right arrows: the other pane jumps to the folder the active pane is in. */
+    /** Long-press "+": ask for a folder path (keyboard opens at once) and show it in the left pane. */
+    private fun showGoToFolderDialog() {
+        if (!panesReady) return
+        val input = EditText(this).apply {
+            hint = "/storage/emulated/0/Music"
+            setSingleLine(true)
+            setText(left.displayPath)
+            selectAll()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_GO
+        }
+        val box = FrameLayout(this).apply {
+            setPadding(dp(24), dp(4), dp(24), 0)
+            addView(input, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Go to folder")
+            .setView(box)
+            .setPositiveButton("Go", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        val go = {
+            var p = input.text.toString().trim()
+            if (p.isNotEmpty()) {
+                if (p == "~" || p.startsWith("~/")) p = rootPath + p.substring(1)
+                val f = if (p.startsWith("/")) Vfs.file(p) else Vfs.file(active.dir.path.trimEnd('/') + "/" + p)
+                if (f.isDirectory) {
+                    dlg.dismiss()
+                    left.navigate(f)
+                } else toast("No such folder")
+            }
+        }
+        input.setOnEditorActionListener { _, _, _ -> go(); true }
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { go() }
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        input.requestFocus()
+    }
+
     private fun mirrorToOtherPane() {
         if (!panesReady) return
         val other = if (active === left) right else left
-        other.navigate(active.dir)
+        if (active.searching) other.showSearchOf(active) else other.navigate(active.dir)
     }
 
     // ---------- sort / search / font ----------

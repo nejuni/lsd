@@ -188,6 +188,23 @@ class Pane(
 
     // ---------- navigation ----------
 
+    /** Mirror button while [src] shows search results: run the same search here, so both panes list the hits. */
+    fun showSearchOf(src: Pane) {
+        val q = src.searchQuery ?: return
+        if (archiveLocation != null || src.dir.path != dir.path) {
+            back.add(locationState())
+            fwd.clear()
+            dir = src.dir
+            archiveLocation = null
+        }
+        selected.clear()
+        searchContent = src.searchContent
+        searchQuery = q
+        load(true)
+        act.onSelectionChanged()
+        act.onDirectoryVisited(this)
+    }
+
     fun navigate(target: File) {
         searchQuery = null
         if (archiveLocation != null || target.path != dir.path) {
