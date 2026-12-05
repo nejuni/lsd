@@ -20,7 +20,7 @@ The idea is simple: open two folders, then move things between them.
 - Play video, audio and online streams in the built-in mpv player.
 - Receive files that you share from other apps.
 - Show thumbnails for images, videos and APK icons. You can install an APK with one tap.
-- Browse the private Termux folder, SD cards and USB drives.
+- Browse the private Termux folder, SD cards, USB drives and (optionally) the root filesystem through Shizuku or su.
 - Show hidden files by default.
 
 What it cannot do: it cannot make compressed TAR files like `.tar.gz`. The internet permission is only used to
@@ -79,7 +79,15 @@ You can bookmark any file or folder from the right-swipe menu. To remove a bookm
 - Set as Home: this pane will always start in this folder, with this sort order, when the app opens. Choose
   "Remove home" to go back to normal.
 - Shared files: the folder where shared files land (more on this below).
-- Themes: pick one of the 21 colour themes.
+- Settings: pick one of the 21 colour themes and configure Shizuku or root filesystem access.
+
+### Root and Shizuku access
+
+Open **Settings → Privileged filesystem access** and choose **Shizuku** or **Root (su)**. Shizuku must be installed,
+started and granted permission to lsd. Root access requires a rooted device and approval in its superuser manager.
+After the connection is ready, open the top-left menu and choose **Root filesystem**. The root-backed pane supports
+listing, creating, renaming, deleting, copying, moving, archive creation/extraction and editor reads/writes. Shizuku
+runs with the shell identity and therefore cannot access every root-only path; use the root option for those paths.
 
 ### The menu button (top left)
 

@@ -1,7 +1,6 @@
 package com.nejuni.lsd
 
 import java.io.File
-import java.nio.file.Files
 import java.util.Locale
 
 class Entry(
@@ -77,71 +76,41 @@ object FileOps {
 
     /**
      * Recursive, case-insensitive name search below [root]. Symlinked folders are not followed.
-     * On normal storage it walks the tree with NIO (file attributes come with the directory read, so there is
-     * no extra stat per file) and reports partial results through [onPartial] while it runs.
+     * It uses the same bounded, symlink-aware traversal for local, SAF and privileged files and reports
+     * partial results through [onPartial] while it runs.
      */
-    fun search(
-        root: File,
-        query: String,
-        showHidden: Boolean,
-        sort: Int,
-        reverse: Boolean,
-        cancelled: () -> Boolean,
-        onPartial: ((Listing) -> Unit)? = null,
-    ): Listing {
-        if (root is SafFile) return searchSaf(root, query, showHidden, sort, reverse, cancelled)
+    fun search(root: File, query: String, showHidden: Boolean, sort: Int, reverse: Boolean,
+               cancelled: () -> Boolean, onPartial: ((Listing) -> Unit)? = null): Listing {
         val cmp = comparator(sort, reverse)
         val items = ArrayList<Entry>()
+        val stack = ArrayList<Pair<File, Int>>()
+        stack.add(root to 0)
         var folders = 0
         var files = 0
+        var visited = 0
         var lastPartial = android.os.SystemClock.elapsedRealtime()
-        val rootPath = root.toPath()
-
-        fun hit(file: File, dir: Boolean, attrs: java.nio.file.attribute.BasicFileAttributes) {
-            items.add(Entry(file, dir, false, attrs.lastModifiedTime().toMillis(), if (dir) 0L else attrs.size()))
-            if (dir) folders++ else files++
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (onPartial != null && now - lastPartial > 250) {
-                lastPartial = now
-                val snap = ArrayList(items)
-                snap.sortWith(cmp)
-                onPartial(Listing(snap, folders, files))
+        while (stack.isNotEmpty() && items.size < MAX_HITS && !cancelled() && visited < MAX_SAF_DIRS) {
+            val (dir, depth) = stack.removeAt(stack.lastIndex)
+            if (++visited > MAX_SAF_DIRS || depth > MAX_DEPTH || isLink(dir)) continue
+            val children = try { dir.listFiles() } catch (_: Throwable) { null } ?: continue
+            for (f in children) {
+                if (cancelled() || items.size >= MAX_HITS) break
+                if (!showHidden && f.name.startsWith(".")) continue
+                val isDir = try { f.isDirectory } catch (_: Throwable) { false }
+                if (f.name.contains(query, ignoreCase = true)) {
+                    items.add(Entry(f, isDir, false, f.lastModified(), if (isDir) 0L else f.length()))
+                    if (isDir) folders++ else files++
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (onPartial != null && now - lastPartial > 250) {
+                        lastPartial = now
+                        onPartial(Listing(ArrayList(items).also { it.sortWith(cmp) }, folders, files))
+                    }
+                }
+                if (isDir && !isLink(f)) stack.add(f to depth + 1)
             }
         }
-
-        try {
-            Files.walkFileTree(
-                rootPath, java.util.EnumSet.noneOf(java.nio.file.FileVisitOption::class.java), MAX_DEPTH,
-                object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
-                    override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                        if (cancelled() || items.size >= MAX_HITS) return java.nio.file.FileVisitResult.TERMINATE
-                        if (dir != rootPath) {
-                            val name = dir.fileName?.toString() ?: ""
-                            if (!showHidden && name.startsWith(".")) return java.nio.file.FileVisitResult.SKIP_SUBTREE
-                            if (name.contains(query, ignoreCase = true)) hit(dir.toFile(), true, attrs)
-                        }
-                        return java.nio.file.FileVisitResult.CONTINUE
-                    }
-
-                    override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                        if (items.size >= MAX_HITS || cancelled()) return java.nio.file.FileVisitResult.TERMINATE
-                        val name = file.fileName?.toString() ?: return java.nio.file.FileVisitResult.CONTINUE
-                        if (!showHidden && name.startsWith(".")) return java.nio.file.FileVisitResult.CONTINUE
-                        if (name.contains(query, ignoreCase = true)) {
-                            val f = file.toFile()
-                            hit(f, attrs.isDirectory || (attrs.isSymbolicLink && f.isDirectory), attrs)
-                        }
-                        return java.nio.file.FileVisitResult.CONTINUE
-                    }
-
-                    override fun visitFileFailed(file: java.nio.file.Path, exc: java.io.IOException): java.nio.file.FileVisitResult =
-                        java.nio.file.FileVisitResult.CONTINUE
-                },
-            )
-        } catch (_: Throwable) {
-        }
         items.sortWith(cmp)
-        return Listing(items, folders, files)
+        return Listing(items, folders, files, stack.isNotEmpty())
     }
 
     private fun searchSaf(root: File, query: String, showHidden: Boolean, sort: Int, reverse: Boolean, cancelled: () -> Boolean): Listing {
@@ -184,7 +153,7 @@ object FileOps {
 
     /** First line (1-based) of [needle] (ASCII letters match any case) in [file], or -1. Binary files are skipped. */
     private fun firstLineWith(file: File, needle: ByteArray, buf: ByteArray): Int {
-        java.io.FileInputStream(file).use { ins ->
+        Vfs.openIn(file).use { ins ->
             var carry = 0
             var lines = 0
             var first = true
@@ -224,85 +193,39 @@ object FileOps {
      * "In file" search: finds files whose text contains [query] (like ripgrep: binary and huge files are skipped,
      * several files are read in parallel, results stream in through [onPartial]). The row shows the first matching line.
      */
-    fun searchContent(
-        root: File,
-        query: String,
-        showHidden: Boolean,
-        sort: Int,
-        reverse: Boolean,
-        cancelled: () -> Boolean,
-        onPartial: ((Listing) -> Unit)? = null,
-    ): Listing {
-        if (root is SafFile || query.isEmpty()) return Listing(emptyList(), 0, 0)
+    fun searchContent(root: File, query: String, showHidden: Boolean, sort: Int, reverse: Boolean,
+                      cancelled: () -> Boolean, onPartial: ((Listing) -> Unit)? = null): Listing {
+        if (query.isEmpty()) return Listing(emptyList(), 0, 0)
         val needle = query.toByteArray(Charsets.UTF_8).also { for (i in it.indices) it[i] = lowerByte(it[i]) }
         val cmp = comparator(sort, reverse)
         val items = ArrayList<Entry>()
+        val stack = ArrayList<Pair<File, Int>>()
+        stack.add(root to 0)
+        var visited = 0
         var lastPartial = android.os.SystemClock.elapsedRealtime()
-        val workers = 3
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(workers)
-        val permits = java.util.concurrent.Semaphore(workers * 8)
-        val buffers = ThreadLocal.withInitial { ByteArray(CHUNK + needle.size) }
-        val rootPath = root.toPath()
-
-        fun report(file: File, line: Int, attrs: java.nio.file.attribute.BasicFileAttributes) {
-            synchronized(items) {
-                if (items.size >= MAX_HITS) return
-                items.add(Entry(file, false, false, attrs.lastModifiedTime().toMillis(), attrs.size(), "${file.name}  ·  line $line"))
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (onPartial != null && now - lastPartial > 250) {
-                    lastPartial = now
-                    val snap = ArrayList(items)
-                    snap.sortWith(cmp)
-                    onPartial(Listing(snap, 0, snap.size))
+        while (stack.isNotEmpty() && items.size < MAX_HITS && !cancelled() && visited < MAX_SAF_DIRS) {
+            val (dir, depth) = stack.removeAt(stack.lastIndex)
+            if (++visited > MAX_SAF_DIRS || depth > MAX_DEPTH || isLink(dir)) continue
+            val children = try { dir.listFiles() } catch (_: Throwable) { null } ?: continue
+            for (f in children) {
+                if (cancelled() || items.size >= MAX_HITS) break
+                if (!showHidden && f.name.startsWith(".")) continue
+                if (f.isDirectory) { if (!isLink(f)) stack.add(f to depth + 1); continue }
+                val size = f.length()
+                if (size <= 0L || size > MAX_CONTENT_BYTES || f.extension.lowercase(Locale.ROOT) in BINARY_EXT) continue
+                val line = try { firstLineWith(f, needle, ByteArray(CHUNK + needle.size)) } catch (_: Throwable) { -1 }
+                if (line > 0) {
+                    items.add(Entry(f, false, false, f.lastModified(), size, "${f.name}  ·  line $line"))
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (onPartial != null && now - lastPartial > 250) {
+                        lastPartial = now
+                        onPartial(Listing(ArrayList(items).also { it.sortWith(cmp) }, 0, items.size))
+                    }
                 }
             }
         }
-
-        try {
-            Files.walkFileTree(
-                rootPath, java.util.EnumSet.noneOf(java.nio.file.FileVisitOption::class.java), MAX_DEPTH,
-                object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
-                    override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                        if (cancelled() || items.size >= MAX_HITS) return java.nio.file.FileVisitResult.TERMINATE
-                        if (dir != rootPath && !showHidden && (dir.fileName?.toString() ?: "").startsWith(".")) return java.nio.file.FileVisitResult.SKIP_SUBTREE
-                        return java.nio.file.FileVisitResult.CONTINUE
-                    }
-
-                    override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                        if (items.size >= MAX_HITS || cancelled()) return java.nio.file.FileVisitResult.TERMINATE
-                        if (!attrs.isRegularFile || attrs.size() == 0L || attrs.size() > MAX_CONTENT_BYTES) return java.nio.file.FileVisitResult.CONTINUE
-                        val name = file.fileName?.toString() ?: return java.nio.file.FileVisitResult.CONTINUE
-                        if (!showHidden && name.startsWith(".")) return java.nio.file.FileVisitResult.CONTINUE
-                        if (name.substringAfterLast('.', "").lowercase(Locale.ROOT) in BINARY_EXT) return java.nio.file.FileVisitResult.CONTINUE
-                        permits.acquire()
-                        pool.execute {
-                            try {
-                                if (!cancelled() && items.size < MAX_HITS) {
-                                    val f = file.toFile()
-                                    val line = try { firstLineWith(f, needle, buffers.get()!!) } catch (_: Throwable) { -1 }
-                                    if (line > 0) report(f, line, attrs)
-                                }
-                            } finally {
-                                permits.release()
-                            }
-                        }
-                        return java.nio.file.FileVisitResult.CONTINUE
-                    }
-
-                    override fun visitFileFailed(file: java.nio.file.Path, exc: java.io.IOException): java.nio.file.FileVisitResult =
-                        java.nio.file.FileVisitResult.CONTINUE
-                },
-            )
-        } catch (_: Throwable) {
-        }
-        try {
-            permits.acquire(workers * 8) // wait for the files still being read
-        } catch (_: Throwable) {
-        }
-        pool.shutdown()
-        val out = synchronized(items) { ArrayList(items) }
-        out.sortWith(cmp)
-        return Listing(out, 0, out.size)
+        items.sortWith(cmp)
+        return Listing(items, 0, items.size, stack.isNotEmpty())
     }
 
     private const val MAX_HITS = 3000
@@ -311,11 +234,8 @@ object FileOps {
 
     fun isLink(f: File): Boolean {
         if (f is SafFile) return false
-        return try {
-            Files.isSymbolicLink(f.toPath())
-        } catch (_: Throwable) {
-            false
-        }
+        if (f is RootFile) return f.isSymbolicLink()
+        return try { android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.path).st_mode) } catch (_: Throwable) { false }
     }
 
     /** Delete a file or folder tree. Symlinks are removed, never followed. Returns true if all gone. */
@@ -507,7 +427,7 @@ object FileOps {
                 dst.setLastModified(src.lastModified())
             } else {
                 p.current = src.name
-                if (src !is SafFile && dst !is SafFile) fastCopy(src, dst, p, tick)
+                if (src !is SafFile && dst !is SafFile && src !is RootFile && dst !is RootFile) fastCopy(src, dst, p, tick)
                 else Vfs.openIn(src).use { input ->
                     Vfs.openOut(dst).use { output ->
                         val buf = ByteArray(1024 * 1024)

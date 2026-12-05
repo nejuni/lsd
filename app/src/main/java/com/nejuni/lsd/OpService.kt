@@ -9,9 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -41,7 +43,7 @@ class OpService : Service() {
                 .putStringArrayListExtra("src", ArrayList(srcs))
                 .putExtra("dest", dest)
                 .putExtra("cut", cut)
-            ctx.startForegroundService(i)
+            ContextCompat.startForegroundService(ctx, i)
         }
 
         fun startArchive(ctx: Context, srcs: List<String>, destDir: String, name: String, format: String) {
@@ -50,7 +52,7 @@ class OpService : Service() {
                 .putExtra("dest", destDir)
                 .putExtra("archiveName", name)
                 .putExtra("archiveFormat", format)
-            ctx.startForegroundService(i)
+            ContextCompat.startForegroundService(ctx, i)
         }
 
         fun startExtract(ctx: Context, archives: List<String>, destDir: String) {
@@ -58,7 +60,7 @@ class OpService : Service() {
                 .putStringArrayListExtra("src", ArrayList(archives))
                 .putExtra("dest", destDir)
                 .putExtra("extract", true)
-            ctx.startForegroundService(i)
+            ContextCompat.startForegroundService(ctx, i)
         }
     }
 
@@ -71,7 +73,7 @@ class OpService : Service() {
         Vfs.init(this)
         Themes.load(this)
         nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
             NotificationChannel(CH, "File operations", NotificationManager.IMPORTANCE_LOW)
         )
     }
@@ -196,8 +198,11 @@ class OpService : Service() {
         Bg.main.post { onProgress?.invoke(title, detail, pct, indeterminate) }
     }
 
+    private fun notificationBuilder(): Notification.Builder =
+        if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH) else Notification.Builder(this)
+
     private fun progress(title: String, text: String, pct: Int, indeterminate: Boolean): Notification =
-        Notification.Builder(this, CH)
+        notificationBuilder()
             .setSmallIcon(R.drawable.ic_folder)
             .setColor(Themes.cur.accent)
             .setContentTitle(title)
@@ -211,7 +216,7 @@ class OpService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CH)
+        return notificationBuilder()
             .setSmallIcon(R.drawable.ic_folder)
             .setColor(Themes.cur.accent)
             .setContentTitle(title)

@@ -44,6 +44,7 @@ object Vfs {
     fun init(ctx: Context) {
         val app = ctx.applicationContext
         appCtx = app
+        PrivilegedAccess.init(app)
         if (tree != null) return
         val saved = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TREE, null) ?: return
         val uri = Uri.parse(saved)
@@ -92,16 +93,25 @@ object Vfs {
     }
 
     /** Turn a stored path string back into the right kind of File. */
-    fun file(path: String): File = if (isSaf(path)) SafFile(path) else File(path)
+    fun file(path: String): File = when {
+        isSaf(path) -> SafFile(path)
+        PrivilegedAccess.mode != PrivilegedAccess.OFF -> RootFile(path)
+        else -> File(path)
+    }
 
     /** Like File(parent, name) but keeps Termux folders working. */
     fun child(parent: File, name: String): File =
-        if (parent is SafFile) SafFile(parent.path.trimEnd('/') + "/" + name) else File(parent, name)
+        when (parent) {
+            is SafFile -> SafFile(parent.path.trimEnd('/') + "/" + name)
+            is RootFile -> RootFile(parent.path.trimEnd('/') + "/" + name)
+            else -> File(parent, name)
+        }
 
     fun openIn(f: File): InputStream {
         if (f is SafFile) {
             return resolver().openInputStream(docUri(f.path)) ?: throw IOException("Can't open " + f.name)
         }
+        if (f is RootFile) return PrivilegedAccess.openRead(f.path)
         return FileInputStream(f)
     }
 
@@ -110,6 +120,10 @@ object Vfs {
         if (f is SafFile) {
             if (!f.exists() && !f.createNewFile()) throw IOException("Can't create " + f.name)
             return resolver().openOutputStream(docUri(f.path), "wt") ?: throw IOException("Can't write " + f.name)
+        }
+        if (f is RootFile) {
+            if (!f.exists() && !f.createNewFile()) throw IOException("Can't create " + f.name)
+            return PrivilegedAccess.openWrite(f.path)
         }
         return FileOutputStream(f)
     }
@@ -298,4 +312,39 @@ class SafFile(path: String, known: SafMeta? = null) : File(path) {
         FileOps.deleteTree(dest)
         return false
     }
+}
+
+/** File facade backed by the Shizuku or root Binder service. */
+class RootFile(path: String) : File(path) {
+    @Volatile private var cached: LongArray? = null
+    private fun meta(): LongArray = cached ?: PrivilegedAccess.metadata(path).also { cached = it }
+    private fun bits() = meta()[0].toInt()
+    override fun exists() = bits() and 1 != 0
+    override fun isDirectory() = bits() and 2 != 0
+    override fun isFile() = bits() and 4 != 0
+    override fun canRead() = bits() and 8 != 0
+    override fun canWrite() = bits() and 16 != 0
+    override fun canExecute() = bits() and 32 != 0
+    fun isSymbolicLink() = bits() and 64 != 0
+    override fun length(): Long = meta().getOrElse(1) { 0L }
+    override fun lastModified(): Long = meta().getOrElse(2) { 0L }
+    override fun getAbsolutePath(): String = path
+    override fun getAbsoluteFile(): File = this
+    override fun getCanonicalPath(): String = PrivilegedAccess.canonicalPath(path)
+    override fun getCanonicalFile(): File = RootFile(canonicalPath)
+    override fun getParentFile(): File? = parent?.let(::RootFile)
+    override fun getParent(): String? = parentFile?.path
+    override fun listFiles(): Array<File>? = PrivilegedAccess.list(path)
+    override fun list(): Array<String>? = listFiles()?.map { it.name }?.toTypedArray()
+    override fun mkdir(): Boolean = PrivilegedAccess.mkdir(path).also { cached = null }
+    override fun mkdirs(): Boolean {
+        if (isDirectory()) return false
+        val p = parentFile
+        if (p != null && !p.isDirectory() && !p.mkdirs()) return false
+        return mkdir()
+    }
+    override fun createNewFile(): Boolean = PrivilegedAccess.createFile(path).also { cached = null }
+    override fun delete(): Boolean = PrivilegedAccess.delete(path).also { cached = null }
+    override fun renameTo(dest: File): Boolean = PrivilegedAccess.rename(path, dest.path).also { cached = null }
+    override fun setLastModified(time: Long): Boolean = PrivilegedAccess.setLastModified(path, time).also { cached = null }
 }

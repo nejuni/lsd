@@ -27,6 +27,8 @@ import android.system.StructStat
 import android.text.InputType
 import android.view.View
 import android.view.WindowInsets
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import android.view.WindowManager
 import android.view.Gravity
 import android.view.MotionEvent
@@ -90,8 +92,11 @@ class MainActivity : Activity() {
         Themes.apply(this)
         super.onCreate(savedInstanceState)
         Vfs.init(this)
-        window.setDecorFitsSystemWindows(false)
-        window.isNavigationBarContrastEnforced = false
+        PrivilegedAccess.onConnected = {
+            runOnUiThread { if (panesReady) { left.load(); right.load() } }
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         setContentView(R.layout.activity_main)
 
         pathText = findViewById(R.id.pathText)
@@ -113,7 +118,8 @@ class MainActivity : Activity() {
         val header = findViewById<View>(R.id.header)
         val bottom = findViewById<View>(R.id.bottomContainer)
         root.setOnApplyWindowInsetsListener { _, ins ->
-            val b = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val compat = WindowInsetsCompat.toWindowInsetsCompat(ins, root)
+            val b = compat.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             root.setPadding(b.left, 0, b.right, 0)
             header.setPadding(0, b.top, 0, 0)
             bottom.setPadding(0, 0, 0, b.bottom)
@@ -153,6 +159,7 @@ class MainActivity : Activity() {
                     0, 20, order++,
                     if (Vfs.isGranted()) "Termux private folder" else "Termux private folder (connect)"
                 )
+                menu.add(0, 21, order++, "Root filesystem · ${PrivilegedAccess.status}")
                 menu.add(1, 1, order++, "Select all")
                 menu.add(1, 2, order++, if (showHidden) "Hide hidden files" else "Show hidden files")
                 menu.add(1, 3, order++, "Add local storage…")
@@ -164,6 +171,7 @@ class MainActivity : Activity() {
                     when (it.itemId) {
                         10 -> active.navigate(File(rootPath))
                         20 -> openTermux()
+                        21 -> openRootFilesystem()
                         1 -> active.selectAll()
                         2 -> {
                             showHidden = !showHidden
@@ -195,7 +203,7 @@ class MainActivity : Activity() {
                 menu.add(0, 3, 2, "Sort")
                 menu.add(0, 4, 3, if (isHome(active)) "Remove home" else "Set as Home")
                 menu.add(0, 5, 4, "Shared files")
-                menu.add(0, 6, 5, "Themes")
+                menu.add(0, 6, 5, "Settings")
                 setOnMenuItemClickListener {
                     when (it.itemId) {
                         1 -> showSearchDialog()
@@ -203,7 +211,7 @@ class MainActivity : Activity() {
                         3 -> showSortDialog()
                         4 -> toggleHome()
                         5 -> showSharedFolder()
-                        6 -> showThemeDialog()
+                        6 -> showSettingsDialog()
                     }
                     true
                 }
@@ -253,7 +261,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (Environment.isExternalStorageManager()) {
+        if (hasStorageAccess()) {
             permPanel.visibility = View.GONE
             if (!panesReady) initPanes() else {
                 left.load()
@@ -266,6 +274,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        PrivilegedAccess.onConnected = null
         OpService.onFinished = null
         OpService.onProgress = null
         super.onDestroy()
@@ -342,6 +351,15 @@ class MainActivity : Activity() {
     // ---------- permissions ----------
 
     private fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < 30) {
+            if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 2)
+            } else {
+                permPanel.visibility = View.GONE
+                if (!panesReady) initPanes()
+            }
+            return
+        }
         try {
             startActivity(
                 Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
@@ -350,6 +368,10 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
         }
     }
+
+    private fun hasStorageAccess(): Boolean = PrivilegedAccess.mode != PrivilegedAccess.OFF || if (Build.VERSION.SDK_INT >= 30) {
+        Environment.isExternalStorageManager()
+    } else checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     private fun loadStorageLocations(): List<String> = getSharedPreferences("lsd", MODE_PRIVATE)
         .getStringSet("storageLocations", emptySet())
@@ -413,7 +435,7 @@ class MainActivity : Activity() {
     /** Mounted removable volumes (SD card, USB drive) as label to root folder. */
     private fun sdCards(): List<Pair<String, File>> {
         val result = ArrayList<Pair<String, File>>()
-        try {
+        if (Build.VERSION.SDK_INT >= 30) try {
             val sm = getSystemService(StorageManager::class.java)
             for (v in sm.storageVolumes) {
                 if (v.isPrimary || v.isEmulated) continue
@@ -453,6 +475,24 @@ class MainActivity : Activity() {
         }
         val target = if (Vfs.isSaf(Vfs.TERMUX_HOME)) Vfs.TERMUX_HOME else root
         active.navigate(Vfs.file(target))
+    }
+
+    private fun openRootFilesystem() {
+        if (PrivilegedAccess.mode == PrivilegedAccess.OFF) {
+            toast("Enable Shizuku or root in Settings first")
+            return
+        }
+        PrivilegedAccess.connect()
+        Thread {
+            repeat(20) {
+                if (PrivilegedAccess.enabled()) {
+                    runOnUiThread { if (panesReady) active.navigate(Vfs.file("/")) }
+                    return@Thread
+                }
+                Thread.sleep(500)
+            }
+            runOnUiThread { toast(PrivilegedAccess.status) }
+        }.start()
     }
 
     /** One-time grant: the system folder picker opens on Termux; the user taps "Use this folder". */
@@ -1216,6 +1256,39 @@ class MainActivity : Activity() {
 
     // ---------- themes ----------
 
+    private fun showSettingsDialog() {
+        val options = arrayOf("Themes", "Privileged filesystem access", "Root filesystem status")
+        AlertDialog.Builder(this).setTitle("Settings").setItems(options) { dialog, which ->
+            dialog.dismiss()
+            when (which) {
+                0 -> showThemeDialog()
+                1 -> showPrivilegedAccessDialog()
+                2 -> toast(PrivilegedAccess.status)
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showPrivilegedAccessDialog() {
+        val modes = arrayOf("Disabled", "Shizuku (shell access)", "Root (su)")
+        val values = arrayOf(PrivilegedAccess.OFF, PrivilegedAccess.SHIZUKU, PrivilegedAccess.ROOT)
+        val selected = values.indexOf(PrivilegedAccess.mode).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Filesystem access · ${PrivilegedAccess.status}")
+            .setSingleChoiceItems(modes, selected) { dialog, which ->
+                val mode = values[which]
+                if (mode == PrivilegedAccess.SHIZUKU) {
+                    PrivilegedAccess.requestShizukuPermission { granted -> runOnUiThread {
+                        toast(if (granted) "Shizuku access enabled" else PrivilegedAccess.status)
+                        if (panesReady) { left.load(); right.load() }
+                    } }
+                } else {
+                    PrivilegedAccess.setMode(this, mode)
+                    toast(if (mode == PrivilegedAccess.ROOT) "Requesting root access…" else "Privileged access disabled")
+                    if (panesReady) { left.load(); right.load() }
+                }
+                dialog.dismiss()
+            }.setNegativeButton("Close", null).show()
+    }
+
     private fun showThemeDialog() {
         val list = android.widget.ListView(this).apply {
             divider = null
@@ -1596,8 +1669,8 @@ class MainActivity : Activity() {
         val ext = f.extension.lowercase()
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
         if (ext in VIDEO_EXTENSIONS || ext in AUDIO_EXTENSIONS || mime.startsWith("video/") || mime.startsWith("audio/")) {
-            if (f is SafFile) {
-                toast("Media in the Termux folder can't be played. Copy it to shared storage first.")
+            if (f is SafFile || f is RootFile) {
+                toast("Media from a privileged folder can't be played directly. Copy it to shared storage first.")
                 return
             }
             openMpv(f.path)
@@ -1615,7 +1688,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this, CodeEditorActivity::class.java).putExtra("path", f.path))
             return
         }
-        if (f is SafFile) {
+        if (f is SafFile || f is RootFile) {
             openTermuxFile(f)
             return
         }
@@ -1633,7 +1706,7 @@ class MainActivity : Activity() {
     }
 
     /** Termux files are not readable by other apps directly: hand over a temporary copy. */
-    private fun openTermuxFile(f: SafFile, chooser: Boolean = false) {
+    private fun openTermuxFile(f: File, chooser: Boolean = false) {
         toast("Preparing ${f.name}…")
         Thread {
             val copy: File? = try {
@@ -1655,7 +1728,7 @@ class MainActivity : Activity() {
     }
 
     private fun openWithChooser(f: File) {
-        if (f is SafFile) openTermuxFile(f, chooser = true) else openWithSystem(f, chooser = true)
+        if (f is SafFile || f is RootFile) openTermuxFile(f, chooser = true) else openWithSystem(f, chooser = true)
     }
 
     private fun openWithSystem(f: File, chooser: Boolean = false) {

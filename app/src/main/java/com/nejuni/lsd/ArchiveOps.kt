@@ -17,6 +17,7 @@ import java.util.Locale
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 data class ArchiveLocation(val archive: File, val prefix: String = "") {
@@ -87,7 +88,14 @@ object ArchiveOps {
         }
 
         when (location.archive.extension.lowercase()) {
-            ZIP -> ZipFile(location.archive).use { zip ->
+            ZIP -> if (location.archive is RootFile) ZipInputStream(BufferedInputStream(Vfs.openIn(location.archive), BUFFER_SIZE)).use { zip ->
+                while (!cancelled()) {
+                    if (scanned++ >= MAX_SCANNED_ENTRIES || hits.size >= if (needle == null) MAX_PREVIEW_ENTRIES else MAX_SEARCH_HITS) { truncated = true; break }
+                    val entry = zip.nextEntry ?: break
+                    accept(entry.name, entry.isDirectory, entry.size.coerceAtLeast(0), entry.time.coerceAtLeast(0))
+                    zip.closeEntry()
+                }
+            } else ZipFile(location.archive).use { zip ->
                 val entries: Enumeration<out ZipEntry> = zip.entries()
                 while (entries.hasMoreElements() && !cancelled()) {
                     if (scanned++ >= MAX_SCANNED_ENTRIES || hits.size >= if (needle == null) MAX_PREVIEW_ENTRIES else MAX_SEARCH_HITS) {
@@ -98,7 +106,7 @@ object ArchiveOps {
                     accept(entry.name, entry.isDirectory, entry.size.coerceAtLeast(0), entry.time.coerceAtLeast(0))
                 }
             }
-            TAR -> TarArchiveInputStream(BufferedInputStream(FileInputStream(location.archive), BUFFER_SIZE), "UTF-8").use { tar ->
+            TAR -> TarArchiveInputStream(BufferedInputStream(Vfs.openIn(location.archive), BUFFER_SIZE), "UTF-8").use { tar ->
                 while (!cancelled()) {
                     if (scanned++ >= MAX_SCANNED_ENTRIES || hits.size >= if (needle == null) MAX_PREVIEW_ENTRIES else MAX_SEARCH_HITS) {
                         truncated = true
@@ -178,6 +186,27 @@ object ArchiveOps {
     ): Int {
         val directoryMap = HashMap<String, File>()
         var extracted = 0
+        if (archive is RootFile) {
+            ZipInputStream(BufferedInputStream(Vfs.openIn(archive), BUFFER_SIZE)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    progress.current = "${archive.name}: ${entry.name}"
+                    tick()
+                    val target = extractionTarget(destinationDir, entry.name, entry.isDirectory, directoryMap)
+                    if (target == null) { progress.errors++; zip.closeEntry(); continue }
+                    if (entry.isDirectory) {
+                        if (!target.exists() && !target.mkdirs()) progress.errors++ else extracted++
+                    } else try {
+                        target.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("Can't create folder") }
+                        Vfs.openOut(target).use { output -> copyEntry(zip, output, progress, tick) }
+                        if (entry.time >= 0) target.setLastModified(entry.time)
+                        extracted++
+                    } catch (_: Throwable) { target.delete(); progress.errors++ }
+                    zip.closeEntry()
+                }
+            }
+            return extracted
+        }
         ZipFile(archive).use { zip ->
             val entries = zip.entries()
             while (entries.hasMoreElements()) {
@@ -194,7 +223,7 @@ object ArchiveOps {
                 } else {
                     try {
                         target.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("Can't create folder") }
-                        zip.getInputStream(entry).use { input -> FileOutputStream(target).use { output -> copyEntry(input, output, progress, tick) } }
+                        zip.getInputStream(entry).use { input -> Vfs.openOut(target).use { output -> copyEntry(input, output, progress, tick) } }
                         if (entry.time >= 0) target.setLastModified(entry.time)
                         extracted++
                     } catch (t: Throwable) {
@@ -215,7 +244,7 @@ object ArchiveOps {
     ): Int {
         val directoryMap = HashMap<String, File>()
         var extracted = 0
-        TarArchiveInputStream(BufferedInputStream(FileInputStream(archive), BUFFER_SIZE), "UTF-8").use { tar ->
+        TarArchiveInputStream(BufferedInputStream(Vfs.openIn(archive), BUFFER_SIZE), "UTF-8").use { tar ->
             while (true) {
                 val entry = tar.getNextEntry() ?: break
                 if (!entry.isFile && !entry.isDirectory) {
@@ -234,7 +263,7 @@ object ArchiveOps {
                 } else {
                     try {
                         target.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("Can't create folder") }
-                        FileOutputStream(target).use { output -> copyEntry(tar, output, progress, tick) }
+                        Vfs.openOut(target).use { output -> copyEntry(tar, output, progress, tick) }
                         target.setLastModified(entry.lastModifiedDate.time)
                         extracted++
                     } catch (t: Throwable) {
@@ -273,7 +302,7 @@ object ArchiveOps {
             originalPrefix += "$part/"
             var child = dirs[originalPrefix]
             if (child == null) {
-                child = File(parent, part)
+                child = Vfs.child(parent, part)
                 if (child.exists() && !child.isDirectory) child = FileOps.uniqueDest(parent, part)
                 if (!safe(child)) return null
                 if (!child.exists() && !child.mkdirs()) return null
@@ -287,7 +316,7 @@ object ArchiveOps {
         val fullKey = originalPrefix + leaf + if (isDir) "/" else ""
         if (isDir) {
             dirs[fullKey]?.let { return it }
-            var target = File(parent, leaf)
+            var target = Vfs.child(parent, leaf)
             if (target.exists() && !target.isDirectory) target = FileOps.uniqueDest(parent, leaf)
             if (!safe(target)) return null
             if (!target.exists() && !target.mkdirs()) return null
@@ -296,7 +325,7 @@ object ArchiveOps {
             return target
         }
 
-        var target = File(parent, leaf)
+        var target = Vfs.child(parent, leaf)
         if (target.exists()) target = FileOps.uniqueDest(parent, leaf)
         return target.takeIf { safe(it) }
     }
@@ -329,13 +358,13 @@ object ArchiveOps {
         val requested = base + ext
         if (sources.none { it.exists() }) throw IOException("Nothing to archive")
         progress.total = sources.sumOf { treeSize(it) }
-        val partial = File.createTempFile(".lsd-archive-", ".partial", destinationDir)
+        val target = FileOps.uniqueDest(destinationDir, requested)
+        val partial = Vfs.child(destinationDir, ".lsd-archive-${System.nanoTime()}.partial")
         try {
             when (format) {
                 ZIP -> createZip(sources, partial, progress, tick)
                 TAR -> createTar(sources, partial, progress, tick)
             }
-            val target = FileOps.uniqueDest(destinationDir, requested)
             if (!partial.renameTo(target)) throw IOException("Can't finish archive")
             progress.okItems = 1
             return target
@@ -378,7 +407,7 @@ object ArchiveOps {
         progress: FileOps.Progress,
         tick: () -> Unit,
     ) {
-        ZipOutputStream(BufferedOutputStream(FileOutputStream(output), BUFFER_SIZE)).use { zip ->
+        ZipOutputStream(BufferedOutputStream(Vfs.openOut(output), BUFFER_SIZE)).use { zip ->
             val buffer = ByteArray(BUFFER_SIZE)
             walkAll(sources) { file, name ->
                 progress.current = name
@@ -394,7 +423,7 @@ object ArchiveOps {
                 }
                 val crc = CRC32()
                 var length = 0L
-                FileInputStream(file).use { input ->
+                Vfs.openIn(file).use { input ->
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
@@ -409,7 +438,7 @@ object ArchiveOps {
                 zip.putNextEntry(entry)
                 val writtenCrc = CRC32()
                 var written = 0L
-                FileInputStream(file).use { input ->
+                Vfs.openIn(file).use { input ->
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
@@ -432,7 +461,7 @@ object ArchiveOps {
         progress: FileOps.Progress,
         tick: () -> Unit,
     ) {
-        TarArchiveOutputStream(BufferedOutputStream(FileOutputStream(output), BUFFER_SIZE), "UTF-8").use { tar ->
+        TarArchiveOutputStream(BufferedOutputStream(Vfs.openOut(output), BUFFER_SIZE), "UTF-8").use { tar ->
             tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
             walkAll(sources) { file, name ->
                 progress.current = name
@@ -442,7 +471,7 @@ object ArchiveOps {
                 }
                 tar.putArchiveEntry(entry)
                 if (file.isFile) {
-                    FileInputStream(file).use { input ->
+                    Vfs.openIn(file).use { input ->
                         val buffer = ByteArray(BUFFER_SIZE)
                         while (true) {
                             val n = input.read(buffer)

@@ -17,6 +17,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -238,7 +240,8 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         // Edge-to-edge window: keep the controls clear of the gesture/navigation bar and cutouts
         // so the button row sits centred above the white handle instead of under it.
         root.setOnApplyWindowInsetsListener { _, ins ->
-            val b = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val compat = WindowInsetsCompat.toWindowInsetsCompat(ins, root)
+            val b = compat.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             controls.setPadding(dp(12) + b.left, dp(3), dp(12) + b.right, dp(3) + b.bottom)
             for (v in listOf<View>(topButtons, unlockButton)) {
                 val lp = v.layoutParams as FrameLayout.LayoutParams

@@ -13,13 +13,14 @@ android {
 
     defaultConfig {
         applicationId = "com.nejuni.lsd"
-        minSdk = 30
+        minSdk = 24
         targetSdk = 36
         versionCode = providers.gradleProperty("appVersionCode").orNull?.toInt() ?: 2
         versionName = providers.gradleProperty("appVersionName").orNull ?: "1.1"
     }
 
     sourceSets["main"].jniLibs.srcDirs("src/main/libs")
+    buildFeatures { aidl = true }
 
     // Emit arm64, armeabi-v7a, and combined universal packages.
     splits {
@@ -58,6 +59,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
 
     lint {
@@ -70,4 +72,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("org.apache.commons:commons-compress:1.28.0")
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("com.github.topjohnwu.libsu:service:5.2.2")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

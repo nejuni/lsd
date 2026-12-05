@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -34,6 +35,8 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.WindowInsets
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -148,8 +151,8 @@ class CodeEditorActivity : Activity() {
         super.onCreate(savedInstanceState)
         Vfs.init(this)
         // Edge-to-edge window (always the case on Android 15+): the toolbar must not sit under the status bar.
-        window.setDecorFitsSystemWindows(false)
-        window.isNavigationBarContrastEnforced = false
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         val path = intent.getStringExtra("path")
         if (path == null) {
             finish()
@@ -321,11 +324,12 @@ class CodeEditorActivity : Activity() {
 
         // Keep everything clear of the status bar, display cutout, navigation bar and the keyboard.
         root.setOnApplyWindowInsetsListener { v, ins ->
-            val b = ins.getInsets(
-                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime()
+            val compat = WindowInsetsCompat.toWindowInsetsCompat(ins, root)
+            val b = compat.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
             )
             v.setPadding(b.left, b.top, b.right, b.bottom)
-            val imeUp = ins.isVisible(WindowInsets.Type.ime())
+            val imeUp = compat.isVisible(WindowInsetsCompat.Type.ime())
             keyBar.visibility = if (imeUp && editMode) View.VISIBLE else View.GONE
             ins
         }
