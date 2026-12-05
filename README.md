@@ -1,6 +1,6 @@
 # lsd
 
-lsd is a small, quiet file manager for Android. It shows two folders side by side and has a video player built in.
+lsd is a small, quiet file manager for Android inspired by mt-manager but its open-source. It shows two folders side by side and has a video player built in.
 
 It has 21 colour themes (Gruvbox dark is the default) and no ads. It is written in Kotlin, the package name is
 `com.nejuni.lsd`, and it is made by [nejuni](mailto:ume@aster.cx). It runs on arm64 and armv7 phones, and it works
@@ -251,11 +251,11 @@ AGP 9 needs Gradle 9.6 or newer, JDK 17 and build-tools 36.0.0. It compiles Kotl
 Open the three-dot menu, choose "Themes" and tap one. The whole app changes at once: the file manager, dialogs,
 menus, the text editor, the audio, video and stream player, and the launcher icon too.
 
-- "Lsd Gruvbox (original)" has yellow folders. You also get all 20 themes from
-  [eza-themes](https://github.com/eza-community/eza-themes): Black, White, Default, Catppuccin (Latte, Frappe,
+- "Lsd Gruvbox (original)" has yellow folders. You also get all 20 themes from like
+  Black, White, Default, Catppuccin (Latte, Frappe,
   Macchiato, Mocha), Dracula, Frosty, Gruvbox (Dark, Light), Kanagawa (Dragon, Lotus, Wave), One Dark, Rose Pine
   (Dawn, Moon, regular), Solarized Dark and Tokyo Night.
-- Folder, text and accent colours come from each theme's file. The eza themes only colour text, so the
+- Folder, text and accent colours come from each theme's file. The themes only colour text, so the
   backgrounds are chosen to match each theme's own colours.
 - lsd remembers your choice. Both panes stay in the folders they were in.
 - The launcher icon is changed with Android's component aliases. Some launchers redraw the icon, and a shortcut
