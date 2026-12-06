@@ -342,19 +342,7 @@ class MainActivity : Activity() {
             panel.addView(item, LinearLayout.LayoutParams(-1, dp(54)))
         }
         val statusTop = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: dp(24)
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), statusTop, dp(16), 0); setBackgroundColor(Themes.cur.header)
-        }
-        head.addView(TextView(this).apply {
-            text = "LSD"; textSize = 20f; setTypeface(null, Typeface.BOLD)
-            setTextColor(Themes.cur.accent); gravity = Gravity.CENTER_VERTICAL
-        })
-        // the launcher icon of the selected theme, right after the title
-        head.addView(ImageView(this).apply {
-            setImageResource(themeIconRes()); scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(10) })
-        panel.addView(head, LinearLayout.LayoutParams(-1, statusTop + dp(62)))
+        panel.addView(drawerHeader(statusTop))
         row("Internal storage", R.drawable.ic_folder) { active.navigate(File(rootPath)) }
         sdCards().forEach { (label, dir) -> row(label, R.drawable.ic_folder) { active.navigate(dir) } }
         row("Add local storage", R.drawable.ic_add) { addLocalStorage() }
@@ -377,11 +365,58 @@ class MainActivity : Activity() {
         popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, 0, 0)
     }
 
-    /** Launcher icon (mipmap) that matches the selected theme. */
-    private fun themeIconRes(): Int {
-        val name = if (Themes.cur.id == "lsd") "ic_launcher" else "ic_launcher_" + Themes.cur.id
-        val id = resources.getIdentifier(name, "mipmap", packageName)
-        return if (id != 0) id else R.mipmap.ic_launcher
+    /** Drawer header: logo tile + title, and an internal-storage usage bar. All colours come from the selected theme. */
+    private fun drawerHeader(statusTop: Int): View {
+        val stats = runCatching { StatFs(rootPath).let { it.totalBytes to (it.totalBytes - it.availableBytes) } }.getOrNull()
+        val total = stats?.first ?: 0L
+        val used = (stats?.second ?: 0L).coerceIn(0L, total)
+        return drawerHeaderBody(statusTop, used, total)
+    }
+
+    private fun drawerHeaderBody(statusTop: Int, used: Long, total: Long): View {
+        val th = Themes.cur
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(th.header)
+            setPadding(dp(20), statusTop + dp(14), dp(20), dp(18))
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_logo_glyph)
+            imageTintList = android.content.res.ColorStateList.valueOf(th.header)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(th.accent); cornerRadius = dp(16).toFloat()
+            }
+        }, LinearLayout.LayoutParams(dp(56), dp(56)))
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+        names.addView(TextView(this).apply {
+            text = "LSD"; textSize = 20f; setTypeface(null, Typeface.BOLD); setTextColor(th.accent)
+        })
+        names.addView(TextView(this).apply { text = "File manager"; textSize = 12f; setTextColor(th.subtext) })
+        top.addView(names)
+        box.addView(top)
+        if (total > 0) {
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            labels.addView(TextView(this).apply { text = "Internal storage"; textSize = 12f; setTextColor(th.subtext) },
+                LinearLayout.LayoutParams(0, -2, 1f))
+            labels.addView(TextView(this).apply { text = fmtGb(used) + " / " + fmtGb(total); textSize = 12f; setTextColor(th.subtext) })
+            box.addView(labels, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+            val track = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; weightSum = 1000f
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(th.selected); cornerRadius = dp(3).toFloat()
+                }
+            }
+            val fraction = (used.toDouble() / total.toDouble() * 1000.0).toInt().coerceIn(8, 1000)
+            track.addView(View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(th.accent); cornerRadius = dp(3).toFloat()
+                }
+            }, LinearLayout.LayoutParams(0, -1, fraction.toFloat()))
+            box.addView(track, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(6) })
+        }
+        return box
     }
 
     /** Rounded fill with a ripple, used by the themed buttons and dialogs. */
