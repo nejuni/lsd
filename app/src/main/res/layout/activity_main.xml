@@ -6,11 +6,11 @@
     android:background="?attr/cPanel"
     android:orientation="vertical">
 
+    <!-- liquid glass: the background of header / panes / bars is drawn in code (Glass.kt) -->
     <LinearLayout
         android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/cHeader"
         android:orientation="vertical">
 
         <LinearLayout
@@ -70,12 +70,18 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp">
 
             <LinearLayout
+                android:id="@+id/cardLeft"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:clipToOutline="true"
                 android:orientation="vertical">
 
                 <View
@@ -93,14 +99,15 @@
             </LinearLayout>
 
             <View
-                android:layout_width="1dp"
-                android:layout_height="match_parent"
-                android:background="?attr/cDivider" />
+                android:layout_width="8dp"
+                android:layout_height="match_parent" />
 
             <LinearLayout
+                android:id="@+id/cardRight"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:clipToOutline="true"
                 android:orientation="vertical">
 
                 <View
@@ -122,7 +129,7 @@
             android:id="@+id/permPanel"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="?attr/cPanel"
+            android:layout_margin="8dp"
             android:clickable="true"
             android:gravity="center"
             android:orientation="vertical"
@@ -150,12 +157,15 @@
         android:id="@+id/opPanel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/cHeader"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="2dp"
+        android:clipToOutline="true"
         android:orientation="vertical"
         android:paddingStart="16dp"
-        android:paddingTop="8dp"
+        android:paddingTop="10dp"
         android:paddingEnd="16dp"
-        android:paddingBottom="10dp"
+        android:paddingBottom="12dp"
         android:visibility="gone">
 
         <LinearLayout
@@ -208,7 +218,11 @@
         android:id="@+id/bottomContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/cBar">
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="10dp"
+        android:clipToOutline="true">
 
         <LinearLayout
             android:id="@+id/barNav"

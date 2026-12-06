@@ -19,7 +19,6 @@ class FileAdapter(private val pane: Pane) : RecyclerView.Adapter<FileAdapter.VH>
     private val ctx = pane.rv.context
     private val folderTint = ColorStateList.valueOf(Themes.cur.folder)
     private val fileTint = ColorStateList.valueOf(Themes.cur.file)
-    private val selColor = Themes.cur.selected
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         VH(LayoutInflater.from(parent.context).inflate(R.layout.item_file, parent, false))
@@ -46,7 +45,7 @@ class FileAdapter(private val pane: Pane) : RecyclerView.Adapter<FileAdapter.VH>
                 base
             }
         }
-        h.itemView.setBackgroundColor(if (pane.isSelected(e)) selColor else 0)
+        h.itemView.background = if (pane.isSelected(e)) Glass.selectedRow(h.itemView.resources.displayMetrics.density) else null
 
         val ext = e.file.extension.lowercase()
         generic(h.icon, if (e.isDir) R.drawable.ic_folder else R.drawable.ic_file, if (e.isDir) folderTint else fileTint)

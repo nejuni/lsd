@@ -26,6 +26,7 @@ import android.system.Os
 import android.system.StructStat
 import android.text.InputType
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.Gravity
@@ -111,15 +112,19 @@ class MainActivity : Activity() {
             }
         }
 
-        // Edge-to-edge insets: header gets the status bar, bottom bar the nav bar.
+        // Edge-to-edge insets: header gets the status bar, the floating bottom bar sits above the nav bar.
         val root = findViewById<View>(R.id.root)
         val header = findViewById<View>(R.id.header)
         val bottom = findViewById<View>(R.id.bottomContainer)
+        applyGlass(root, header, bottom)
+        val bottomGap = (bottom.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
         root.setOnApplyWindowInsetsListener { _, ins ->
             val b = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             root.setPadding(b.left, 0, b.right, 0)
             header.setPadding(0, b.top, 0, 0)
-            bottom.setPadding(0, 0, 0, b.bottom)
+            bottom.layoutParams = (bottom.layoutParams as ViewGroup.MarginLayoutParams).apply {
+                bottomMargin = bottomGap + b.bottom
+            }
             ins
         }
         root.requestApplyInsets()
@@ -321,20 +326,13 @@ class MainActivity : Activity() {
         lateinit var popup: PopupWindow
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val r = dp(22).toFloat()
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Themes.cur.dialog)
-                cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
-            }
+            background = Glass.panel(26f, resources.displayMetrics.density, strength = 2f, tint = Themes.cur.header, roundLeft = false)
         }
         fun row(label: String, icon: Int, action: () -> Unit) {
             val item = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(18), 0, dp(18), 0)
-                background = android.util.TypedValue().let { tv ->
-                    theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
-                    if (tv.resourceId != 0) getDrawable(tv.resourceId) else ColorDrawable(Color.TRANSPARENT)
-                }
+                background = Glass.rowRipple(16f, resources.displayMetrics.density)
                 isClickable = true
                 setOnClickListener { action(); popup.dismiss() }
             }
@@ -345,7 +343,7 @@ class MainActivity : Activity() {
                 text = label; textSize = 16f; setTextColor(Themes.cur.text); gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(18), 0, 0, 0)
             }, LinearLayout.LayoutParams(0, -1, 1f))
-            panel.addView(item, LinearLayout.LayoutParams(-1, dp(54)))
+            panel.addView(item, LinearLayout.LayoutParams(-1, dp(54)).apply { setMargins(dp(10), dp(2), dp(10), dp(2)) })
         }
         val statusTop = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: dp(24)
         panel.addView(drawerHeader(statusTop))
@@ -383,7 +381,6 @@ class MainActivity : Activity() {
         val th = Themes.cur
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(th.header)
             setPadding(dp(20), statusTop + dp(14), dp(20), dp(18))
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -411,7 +408,7 @@ class MainActivity : Activity() {
             val track = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; weightSum = 1000f
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(th.selected); cornerRadius = dp(3).toFloat()
+                    setColor((th.text and 0xFFFFFF) or 0x24000000); cornerRadius = dp(3).toFloat()
                 }
             }
             val fraction = (used.toDouble() / total.toDouble() * 1000.0).toInt().coerceIn(8, 1000)
@@ -443,7 +440,7 @@ class MainActivity : Activity() {
     private fun minimizeButton(onClick: () -> Unit): TextView = TextView(this).apply {
         text = "MINIMIZE"; textSize = 16f; setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER; setTextColor(Themes.cur.header)
-        background = roundedBg(Themes.cur.folder, 16, 0x33000000)
+        background = Glass.accent(24f, resources.displayMetrics.density)
         isClickable = true
         setOnClickListener { onClick() }
     }
@@ -457,7 +454,6 @@ class MainActivity : Activity() {
         }
         lateinit var dialog: AlertDialog
         settingsDialog?.dismiss()
-        val rippleColor = (Themes.cur.text and 0x00FFFFFF) or 0x22000000
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(20), dp(22), dp(20))
             addView(TextView(this@MainActivity).apply {
@@ -471,7 +467,7 @@ class MainActivity : Activity() {
                 TextView(this@MainActivity).apply {
                     text = Themes.cur.name.uppercase(); textSize = 15f; setTypeface(null, Typeface.BOLD)
                     gravity = Gravity.CENTER; setTextColor(Themes.cur.text)
-                    background = roundedBg(Themes.cur.selected, 12, rippleColor)
+                    background = Glass.chip(24f, resources.displayMetrics.density)
                     isClickable = true
                     setOnClickListener { showThemeDialog(onApplied = { dialog.dismiss() }) }
                 },
@@ -492,9 +488,8 @@ class MainActivity : Activity() {
         settingsDialog = dialog
         dialog.setOnDismissListener { if (settingsDialog === dialog) settingsDialog = null }
         dialog.show()
-        dialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
-            setColor(Themes.cur.dialog); cornerRadius = dp(22).toFloat()
-        })
+        dialog.window?.setBackgroundDrawable(Glass.panel(26f, resources.displayMetrics.density, strength = 1.5f))
+        Glass.blur(dialog.window)
     }
 
     private fun addLocalStorage() {
@@ -669,6 +664,35 @@ class MainActivity : Activity() {
     private fun refreshIndicators() {
         left.indicator.visibility = View.GONE
         right.indicator.visibility = View.GONE
+        updateCards()
+    }
+
+    // ---------- liquid glass ----------
+
+    private fun applyGlass(root: View, header: View, bottom: View) {
+        val d = resources.displayMetrics.density
+        root.background = Glass.backdrop()
+        header.background = Glass.panel(26f, d, strength = 1.25f, roundTop = false)
+        bottom.background = Glass.panel(30f, d, strength = 1.5f, tint = Themes.cur.header)
+        findViewById<View>(R.id.opPanel).background = Glass.panel(20f, d, strength = 1.25f, tint = Themes.cur.header)
+        findViewById<View>(R.id.permPanel).background = Glass.panel(24f, d)
+        findViewById<View>(R.id.permPanel).clipToOutline = true
+        findViewById<android.widget.Button>(R.id.btnGrant).apply {
+            background = Glass.accent(24f, d)
+            setTextColor(Themes.cur.header)
+            stateListAnimator = null
+            setPadding(dp(28), 0, dp(28), 0)
+        }
+        updateCards()
+    }
+
+    /** The two panes are glass cards; the active one gets a brighter accent-tinted rim. */
+    private fun updateCards() {
+        val d = resources.displayMetrics.density
+        val activeRight = panesReady && active === right
+        val activeLeft = panesReady && active === left
+        findViewById<View>(R.id.cardLeft)?.background = Glass.panel(22f, d, strength = if (activeLeft) 1.15f else 0.85f, accentRim = activeLeft)
+        findViewById<View>(R.id.cardRight)?.background = Glass.panel(22f, d, strength = if (activeRight) 1.15f else 0.85f, accentRim = activeRight)
     }
 
     private fun history(): MutableList<String> = getSharedPreferences("lsd", MODE_PRIVATE)
@@ -703,7 +727,7 @@ class MainActivity : Activity() {
         val dialog = android.app.Dialog(this)
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Themes.cur.dialog)
+            background = Glass.panel(26f, resources.displayMetrics.density, strength = 1.5f, roundBottom = false)
         }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -761,8 +785,9 @@ class MainActivity : Activity() {
         draw(0)
         dialog.setContentView(sheet)
         dialog.setCanceledOnTouchOutside(true)
-        dialog.window?.apply { setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setLayout(-1, (resources.displayMetrics.heightPixels * .62f).toInt()); setGravity(Gravity.BOTTOM); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); attributes = attributes.apply { dimAmount=.62f } }
+        dialog.window?.apply { setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setLayout(-1, (resources.displayMetrics.heightPixels * .62f).toInt()); setGravity(Gravity.BOTTOM); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); attributes = attributes.apply { dimAmount=.40f } }
         dialog.show()
+        Glass.blur(dialog.window)
         dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * .62f).toInt())
     }
 
@@ -1399,7 +1424,11 @@ class MainActivity : Activity() {
                         val h = height.toFloat()
                         val r = dp(8).toFloat()
                         p.style = Paint.Style.FILL
-                        p.color = th.panel
+                        p.color = th.header
+                        c.drawRoundRect(0f, 0f, w, h, r, r, p)
+                        p.color = (th.accent and 0xFFFFFF) or 0x33000000
+                        c.drawCircle(w * 0.9f, h * 0.1f, h * 0.7f, p)
+                        p.color = (th.panel and 0xFFFFFF) or 0xB3000000.toInt()
                         c.drawRoundRect(0f, 0f, w, h, r, r, p)
                         p.style = Paint.Style.STROKE
                         p.strokeWidth = dp(1).toFloat()
