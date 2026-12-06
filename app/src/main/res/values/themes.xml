@@ -28,7 +28,7 @@
         <item name="cFile">#EBDBB2</item>
         <item name="cDialog">#3C3836</item>
         <item name="cHint">#756C5F</item>
-        <item name="cGlassFill">#CC3C3836</item>
+        <item name="cGlassFill">#F23C3836</item>
         <item name="cGlassEdge">#40EBDBB2</item>
         <item name="cGlassTile">#991D2021</item>
     </style>
@@ -60,7 +60,7 @@
         <item name="cFile">#EBDBB2</item>
         <item name="cDialog">#3C3836</item>
         <item name="cHint">#756C5F</item>
-        <item name="cGlassFill">#CC3C3836</item>
+        <item name="cGlassFill">#F23C3836</item>
         <item name="cGlassEdge">#40EBDBB2</item>
         <item name="cGlassTile">#991D2021</item>
     </style>
@@ -116,7 +116,7 @@
         <item name="cHint">#756C5F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC3C3836</item>
+        <item name="cGlassFill">#F23C3836</item>
         <item name="cGlassEdge">#40EBDBB2</item>
         <item name="cGlassTile">#991D2021</item>
     </style>
@@ -138,7 +138,7 @@
         <item name="cHint">#767D98</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC414559</item>
+        <item name="cGlassFill">#F2414559</item>
         <item name="cGlassEdge">#40B5BFE2</item>
         <item name="cGlassTile">#99232634</item>
     </style>
@@ -160,7 +160,7 @@
         <item name="cHint">#A0A3B2</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#CCE6E9EF</item>
+        <item name="cGlassFill">#F2E6E9EF</item>
         <item name="cGlassEdge">#405C5F77</item>
         <item name="cGlassTile">#99DCE0E8</item>
     </style>
@@ -182,7 +182,7 @@
         <item name="cHint">#717791</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC363A4F</item>
+        <item name="cGlassFill">#F2363A4F</item>
         <item name="cGlassEdge">#40B8C0E0</item>
         <item name="cGlassTile">#99181926</item>
     </style>
@@ -204,7 +204,7 @@
         <item name="cHint">#70748A</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC313244</item>
+        <item name="cGlassFill">#F2313244</item>
         <item name="cGlassEdge">#40BAC2DE</item>
         <item name="cGlassTile">#9911111B</item>
     </style>
@@ -226,7 +226,7 @@
         <item name="cHint">#999999</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#CCF4F4F4</item>
+        <item name="cGlassFill">#F2F4F4F4</item>
         <item name="cGlassEdge">#40000000</item>
         <item name="cGlassTile">#99EEEEEE</item>
     </style>
@@ -248,7 +248,7 @@
         <item name="cHint">#686868</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC2B2B2B</item>
+        <item name="cGlassFill">#F22B2B2B</item>
         <item name="cGlassEdge">#40D8D8D8</item>
         <item name="cGlassTile">#99141414</item>
     </style>
@@ -270,7 +270,7 @@
         <item name="cHint">#666E8F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC343746</item>
+        <item name="cGlassFill">#F2343746</item>
         <item name="cGlassEdge">#40F8F8F2</item>
         <item name="cGlassTile">#991E1F29</item>
     </style>
@@ -292,7 +292,7 @@
         <item name="cHint">#659097</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC173942</item>
+        <item name="cGlassFill">#F2173942</item>
         <item name="cGlassEdge">#40E0F7FA</item>
         <item name="cGlassTile">#9909191E</item>
     </style>
@@ -314,7 +314,7 @@
         <item name="cHint">#756C5F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC3C3836</item>
+        <item name="cGlassFill">#F23C3836</item>
         <item name="cGlassEdge">#40EBDBB2</item>
         <item name="cGlassTile">#991D2021</item>
     </style>
@@ -336,7 +336,7 @@
         <item name="cHint">#AFA38C</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#CCF2E5BC</item>
+        <item name="cGlassFill">#F2F2E5BC</item>
         <item name="cGlassEdge">#403C3836</item>
         <item name="cGlassTile">#99EBDBB2</item>
     </style>
@@ -358,7 +358,7 @@
         <item name="cHint">#5F605B</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC282727</item>
+        <item name="cGlassFill">#F2282727</item>
         <item name="cGlassEdge">#40C8C093</item>
         <item name="cGlassTile">#990D0C0C</item>
     </style>
@@ -380,7 +380,7 @@
         <item name="cHint">#A5A085</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#CCEAE3B2</item>
+        <item name="cGlassFill">#F2EAE3B2</item>
         <item name="cGlassEdge">#4043436C</item>
         <item name="cGlassTile">#99E5DDB0</item>
     </style>
@@ -402,7 +402,7 @@
         <item name="cHint">#6A6760</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC2A2A37</item>
+        <item name="cGlassFill">#F22A2A37</item>
         <item name="cGlassEdge">#40C8C093</item>
         <item name="cGlassTile">#9916161D</item>
     </style>
@@ -424,7 +424,7 @@
         <item name="cHint">#5C616A</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC2C313A</item>
+        <item name="cGlassFill">#F22C313A</item>
         <item name="cGlassEdge">#40ABB2BF</item>
         <item name="cGlassTile">#9921252B</item>
     </style>
@@ -446,7 +446,7 @@
         <item name="cHint">#605D74</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC26233A</item>
+        <item name="cGlassFill">#F226233A</item>
         <item name="cGlassEdge">#40E0DEF4</item>
         <item name="cGlassTile">#9912101C</item>
     </style>
@@ -468,7 +468,7 @@
         <item name="cHint">#ADA8B7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#CCFFFAF3</item>
+        <item name="cGlassFill">#F2FFFAF3</item>
         <item name="cGlassEdge">#40575279</item>
         <item name="cGlassTile">#99F2E9E1</item>
     </style>
@@ -490,7 +490,7 @@
         <item name="cHint">#64617C</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC2A273F</item>
+        <item name="cGlassFill">#F22A273F</item>
         <item name="cGlassEdge">#40E0DEF4</item>
         <item name="cGlassTile">#99191726</item>
     </style>
@@ -512,7 +512,7 @@
         <item name="cHint">#3D5B64</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC073642</item>
+        <item name="cGlassFill">#F2073642</item>
         <item name="cGlassEdge">#40839496</item>
         <item name="cGlassTile">#9900212B</item>
     </style>
@@ -534,7 +534,7 @@
         <item name="cHint">#4F5470</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC1F2335</item>
+        <item name="cGlassFill">#F21F2335</item>
         <item name="cGlassEdge">#40C0CAF5</item>
         <item name="cGlassTile">#9916161E</item>
     </style>
@@ -556,7 +556,7 @@
         <item name="cHint">#666666</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#CC1C1C1C</item>
+        <item name="cGlassFill">#F21C1C1C</item>
         <item name="cGlassEdge">#40FFFFFF</item>
         <item name="cGlassTile">#99141414</item>
     </style>

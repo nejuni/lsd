@@ -82,6 +82,7 @@ class MainActivity : Activity() {
         var pendingRight: File? = null
         var pendingActiveRight = false
         var pendingReopenSettings = false
+        var pendingReopenDrawer = false
         const val RADIO_BASE = 7000
         val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "3gp", "ts", "m2ts", "mpg", "mpeg", "vob", "ogv", "wmv", "flv", "f4v", "mpe", "m2v", "mts", "divx", "xvid", "asf", "rm", "rmvb", "mxf", "roq", "nsv", "yuv", "y4m", "ivf", "vp8", "vp9", "av1", "h264", "h265", "hevc")
         val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "wma", "aiff", "aif", "ape", "alac", "ac3", "eac3", "dts", "mka", "mid", "midi", "amr", "au", "caf", "tta", "wv", "mpc", "tak", "spx", "ra")
@@ -251,6 +252,10 @@ class MainActivity : Activity() {
             pendingReopenSettings = false
             window.decorView.post { if (!isFinishing && !isDestroyed) showSettingsDialog() }
         }
+        if (pendingReopenDrawer) {
+            pendingReopenDrawer = false
+            window.decorView.post { if (!isFinishing && !isDestroyed) showStorageDrawer(findViewById(R.id.btnMenu)) }
+        }
         if (openSharedWhenReady) {
             openSharedWhenReady = false
             showSharedFolder()
@@ -322,51 +327,177 @@ class MainActivity : Activity() {
         .getStringSet("storageLocations", emptySet())
         ?.toList()?.sorted() ?: emptyList()
 
+    private var drawerThemeOpen = false
+
+    /**
+     * Sidebar, styled like the umeos sidebar: an inset, near-opaque glass card with pill rows, an expandable
+     * Theme chip and the same open / close animation (256 ms slide + dimmed scrim).
+     */
     private fun showStorageDrawer(anchor: View) {
-        lateinit var popup: PopupWindow
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Glass.panel(26f, resources.displayMetrics.density, strength = 2f, tint = Themes.cur.header, roundLeft = false)
-        }
-        fun row(label: String, icon: Int, action: () -> Unit) {
-            val item = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(18), 0, dp(18), 0)
-                background = Glass.rowRipple(16f, resources.displayMetrics.density)
-                isClickable = true
-                setOnClickListener { action(); popup.dismiss() }
-            }
-            item.addView(ImageView(this).apply {
-                setImageResource(icon); setColorFilter(Themes.cur.icon)
-            }, LinearLayout.LayoutParams(dp(28), dp(28)))
-            item.addView(TextView(this).apply {
-                text = label; textSize = 16f; setTextColor(Themes.cur.text); gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(18), 0, 0, 0)
-            }, LinearLayout.LayoutParams(0, -1, 1f))
-            panel.addView(item, LinearLayout.LayoutParams(-1, dp(54)).apply { setMargins(dp(10), dp(2), dp(10), dp(2)) })
-        }
+        val d = resources.displayMetrics.density
+        val th = Themes.cur
+        val slide = android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f) // fast-out-slow-in
+        val duration = 256L
         val statusTop = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: dp(24)
-        panel.addView(drawerHeader(statusTop))
-        row("Internal storage", R.drawable.ic_folder) { active.navigate(File(rootPath)) }
-        sdCards().forEach { (label, dir) -> row(label, R.drawable.ic_folder) { active.navigate(dir) } }
-        row("Add local storage", R.drawable.ic_add) { addLocalStorage() }
-        row("Text Editor", R.drawable.ic_file) {
+        val navBottom = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: dp(24)
+        val cardW = dp(272)
+        val gap = dp(10)
+        lateinit var popup: PopupWindow
+        var closing = false
+
+        val root = FrameLayout(this)
+        val scrim = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f; isClickable = true }
+        root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        val card = FrameLayout(this).apply {
+            background = Glass.panel(24f, d, strength = 0.9f, tint = th.header, fillAlpha = 0.97f)
+            clipToOutline = true
+            isClickable = true
+        }
+        val cardLp = FrameLayout.LayoutParams(cardW, -1, Gravity.START).apply { setMargins(gap, statusTop + gap, 0, navBottom + gap) }
+        root.addView(card, cardLp)
+
+        fun close() {
+            if (closing) return
+            closing = true
+            scrim.animate().alpha(0f).setDuration(duration).setInterpolator(slide).start()
+            card.animate().translationX(-(cardW + gap).toFloat()).setDuration(duration).setInterpolator(slide)
+                .withEndAction { if (popup.isShowing) popup.dismiss() }.start()
+        }
+        scrim.setOnClickListener { close() }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(content)
+        }
+        card.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+
+        fun pill(iconRes: Int, label: String, value: String? = null, action: () -> Unit): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = Glass.chip(26f, d)
+                isClickable = true
+            }
+            row.addView(ImageView(this).apply { setImageResource(iconRes); setColorFilter(th.accent) }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            row.addView(TextView(this).apply {
+                text = label; textSize = 15f; setTextColor(th.text); maxLines = 1
+                setPadding(dp(12), 0, 0, 0)
+            })
+            if (value != null) row.addView(TextView(this).apply {
+                id = View.generateViewId()
+                text = value; textSize = 12f; setTextColor(th.subtext); maxLines = 1
+                setPadding(dp(10), 0, 0, 0)
+            })
+            row.setOnClickListener { action() }
+            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            return row
+        }
+
+        content.addView(drawerHeader(0))
+        pill(R.drawable.ic_folder, "Internal storage") { active.navigate(File(rootPath)); close() }
+        sdCards().forEach { (label, dir) -> pill(R.drawable.ic_folder, label) { active.navigate(dir); close() } }
+        pill(R.drawable.ic_add, "Add local storage") { addLocalStorage(); close() }
+        pill(R.drawable.ic_file, "Text Editor") {
             val start = File(cacheDir, "shared").apply { mkdirs() }
             CodeEditorActivity.openDraft(this, start.absolutePath)
+            close()
         }
-        row("Settings", R.drawable.ic_player_settings) { showSettingsDialog() }
-        panel.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        popup = PopupWindow(panel, minOf((resources.displayMetrics.widthPixels * 0.74f).toInt(), resources.displayMetrics.widthPixels - dp(16)), -1, true)
-        val navBottom = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: dp(24)
-        panel.addView(
-            minimizeButton { popup.dismiss() },
-            LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(16), 0, dp(16), dp(20) + navBottom) }
-        )
-        popup.elevation = dp(12).toFloat()
-        popup.animationStyle = R.style.LsdDrawerAnim // slides in from the left, out to the left
+        // hidden files switch (moved here from the old Settings dialog)
+        lateinit var hiddenValue: TextView
+        val hiddenRow = pill(R.drawable.ic_player_settings, "Hidden files", if (showHidden) "shown" else "hidden") {
+            showHidden = !showHidden
+            getSharedPreferences("lsd", MODE_PRIVATE).edit().putBoolean("showHidden", showHidden).apply()
+            if (panesReady) { left.load(); right.load() }
+            hiddenValue.text = if (showHidden) "shown" else "hidden"
+        }
+        hiddenValue = hiddenRow.getChildAt(2) as TextView
+
+        // ---- Theme chip + expandable theme pills (same idea as the umeos sidebar) ----
+        val themeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = Glass.chip(26f, d)
+            isClickable = true
+        }
+        themeRow.addView(ImageView(this).apply { setImageResource(R.drawable.ic_palette); setColorFilter(th.accent) }, LinearLayout.LayoutParams(dp(20), dp(20)))
+        themeRow.addView(TextView(this).apply { text = "Theme"; textSize = 15f; setTextColor(th.text); setPadding(dp(12), 0, 0, 0) })
+        themeRow.addView(TextView(this).apply {
+            text = th.name; textSize = 12f; setTextColor(th.subtext); maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(10), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val arrow = TextView(this).apply { textSize = 12f; setTextColor(th.subtext); setPadding(dp(8), 0, 0, 0) }
+        themeRow.addView(arrow)
+        content.addView(themeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
+        val flow = FlowLayout(this, dp(6), dp(6)).apply { visibility = if (drawerThemeOpen) View.VISIBLE else View.GONE }
+        Themes.all.forEach { t ->
+            val isCur = t === th
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(6), dp(12), dp(6))
+                background = Glass.chip(26f, d, active = isCur)
+                isClickable = true
+            }
+            chip.addView(View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(t.accent); setStroke(dp(1), (t.text and 0xFFFFFF) or 0x80000000.toInt())
+                }
+            }, LinearLayout.LayoutParams(dp(10), dp(10)))
+            chip.addView(TextView(this).apply {
+                text = t.name; textSize = 12f; maxLines = 1
+                setTextColor(if (isCur) th.accent else th.text); setPadding(dp(6), 0, 0, 0)
+            })
+            chip.setOnClickListener {
+                if (isCur) return@setOnClickListener
+                if (panesReady) {
+                    pendingLeft = left.dir
+                    pendingRight = right.dir
+                    pendingActiveRight = active === right
+                }
+                Themes.select(this, t)
+                pendingReopenDrawer = true // the sidebar comes back, in the new theme, still showing the theme list
+                if (popup.isShowing) popup.dismiss()
+                recreate()
+            }
+            flow.addView(chip)
+        }
+        content.addView(flow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        fun syncArrow() { arrow.text = if (drawerThemeOpen) "▴" else "▾" }
+        syncArrow()
+        themeRow.setOnClickListener {
+            drawerThemeOpen = !drawerThemeOpen
+            flow.visibility = if (drawerThemeOpen) View.VISIBLE else View.GONE
+            syncArrow()
+        }
+
+        popup = PopupWindow(root, -1, -1, true)
+        popup.isClippingEnabled = false
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.animationStyle = 0
         popup.isOutsideTouchable = true
         popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, 0, 0)
+
+        // if the popup window starts below the status bar, keep the card clear of it exactly once
+        root.post {
+            val loc = IntArray(2)
+            root.getLocationOnScreen(loc)
+            val below = (resources.displayMetrics.heightPixels - (loc[1] + root.height)).coerceAtLeast(0)
+            cardLp.topMargin = (statusTop - loc[1]).coerceAtLeast(0) + gap
+            cardLp.bottomMargin = (navBottom - below).coerceAtLeast(0) + gap
+            card.layoutParams = cardLp
+            card.translationX = -(cardW + gap).toFloat()
+            scrim.animate().alpha(0.32f).setDuration(duration).setInterpolator(slide).start()
+            card.animate().translationX(0f).setDuration(duration).setInterpolator(slide).start()
+        }
     }
 
     /** Drawer header: logo tile + title, and an internal-storage usage bar. All colours come from the selected theme. */
@@ -381,7 +512,7 @@ class MainActivity : Activity() {
         val th = Themes.cur
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), statusTop + dp(14), dp(20), dp(18))
+            setPadding(dp(4), statusTop, dp(4), dp(8))
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(ImageView(this).apply {
@@ -727,7 +858,7 @@ class MainActivity : Activity() {
         val dialog = android.app.Dialog(this)
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Glass.panel(26f, resources.displayMetrics.density, strength = 1.5f, roundBottom = false)
+            background = Glass.panel(26f, resources.displayMetrics.density, strength = 1.5f, roundBottom = false, fillAlpha = 0.96f)
         }
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

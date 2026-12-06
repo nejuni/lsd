@@ -784,7 +784,7 @@ class CodeEditorActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = Glass.panel(26f, resources.displayMetrics.density, strength = 1.6f)
+            background = Glass.panel(26f, resources.displayMetrics.density, strength = 1.6f, fillAlpha = 0.96f)
         }
         val query = EditText(this).apply {
             hint = "Type command"

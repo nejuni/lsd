@@ -16,6 +16,9 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 
@@ -113,6 +116,7 @@ object Glass {
         private val accentRim: Boolean = false,
         private val roundLeft: Boolean = true,
         private val roundRight: Boolean = true,
+        private val fillAlpha: Float? = null,
     ) : Drawable() {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -138,7 +142,7 @@ object Glass {
             path.reset()
             path.addRoundRect(rect, radii(r), Path.Direction.CW)
 
-            fill.color = a(tint, 0.34f * strength + 0.22f) // a little denser than umeos: no live blur on old phones
+            fill.color = a(tint, fillAlpha ?: (0.34f * strength + 0.22f)) // fillAlpha ~0.96 = overlays that must stay fully readable
             sheenPaint.shader = LinearGradient(
                 0f, rect.top, 0f, rect.bottom,
                 a(sheenColor, 0.07f * strength), a(sheenColor, 0.015f * strength), Shader.TileMode.CLAMP
@@ -212,7 +216,8 @@ object Glass {
         accentRim: Boolean = false,
         roundLeft: Boolean = true,
         roundRight: Boolean = true,
-    ): Drawable = Panel(Themes.cur, radiusDp * density, strength, roundTop, roundBottom, tint, density, accentRim, roundLeft, roundRight)
+        fillAlpha: Float? = null,
+    ): Drawable = Panel(Themes.cur, radiusDp * density, strength, roundTop, roundBottom, tint, density, accentRim, roundLeft, roundRight, fillAlpha)
 
     fun backdrop(): Drawable = Backdrop(Themes.cur)
 
@@ -271,6 +276,49 @@ object Glass {
             lp.blurBehindRadius = (radiusDp * window.context.resources.displayMetrics.density).toInt()
             window.attributes = lp
         } catch (_: Throwable) {
+        }
+    }
+}
+
+/** Wrapping row layout (chips that flow onto the next line), used for the theme pills in the sidebar. */
+class FlowLayout(ctx: Context, private val hGap: Int, private val vGap: Int) : ViewGroup(ctx) {
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val maxW = MeasureSpec.getSize(wSpec) - paddingLeft - paddingRight
+        var x = 0
+        var y = 0
+        var rowH = 0
+        var used = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.visibility == View.GONE) continue
+            c.measure(MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            val w = c.measuredWidth
+            val h = c.measuredHeight
+            if (x > 0 && x + w > maxW) { x = 0; y += rowH + vGap; rowH = 0 }
+            x += w + hGap
+            rowH = maxOf(rowH, h)
+            used = maxOf(used, x - hGap)
+        }
+        setMeasuredDimension(
+            resolveSize(used + paddingLeft + paddingRight, wSpec),
+            resolveSize(y + rowH + paddingTop + paddingBottom, hSpec)
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val maxW = r - l - paddingLeft - paddingRight
+        var x = 0
+        var y = 0
+        var rowH = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.visibility == View.GONE) continue
+            val w = c.measuredWidth
+            val h = c.measuredHeight
+            if (x > 0 && x + w > maxW) { x = 0; y += rowH + vGap; rowH = 0 }
+            c.layout(paddingLeft + x, paddingTop + y, paddingLeft + x + w, paddingTop + y + h)
+            x += w + hGap
+            rowH = maxOf(rowH, h)
         }
     }
 }
