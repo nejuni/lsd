@@ -80,6 +80,7 @@ class MainActivity : Activity() {
         var pendingLeft: File? = null
         var pendingRight: File? = null
         var pendingActiveRight = false
+        var pendingReopenSettings = false
         const val RADIO_BASE = 7000
         val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "3gp", "ts", "m2ts", "mpg", "mpeg", "vob", "ogv", "wmv", "flv", "f4v", "mpe", "m2v", "mts", "divx", "xvid", "asf", "rm", "rmvb", "mxf", "roq", "nsv", "yuv", "y4m", "ivf", "vp8", "vp9", "av1", "h264", "h265", "hevc")
         val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "wma", "aiff", "aif", "ape", "alac", "ac3", "eac3", "dts", "mka", "mid", "midi", "amr", "au", "caf", "tta", "wv", "mpc", "tak", "spx", "ra")
@@ -224,6 +225,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         OpService.onFinished = null
         OpService.onProgress = null
+        settingsDialog?.dismiss(); settingsDialog = null
         super.onDestroy()
     }
 
@@ -240,6 +242,10 @@ class MainActivity : Activity() {
         right.load(true)
         onSelectionChanged()
         onDirectoryVisited(left)
+        if (pendingReopenSettings) {
+            pendingReopenSettings = false
+            window.decorView.post { if (!isFinishing && !isDestroyed) showSettingsDialog() }
+        }
         if (openSharedWhenReady) {
             openSharedWhenReady = false
             showSharedFolder()
@@ -386,12 +392,12 @@ class MainActivity : Activity() {
             imageTintList = android.content.res.ColorStateList.valueOf(th.header)
             setPadding(dp(14), dp(14), dp(14), dp(14))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(th.accent); cornerRadius = dp(16).toFloat()
+                setColor(th.folder); cornerRadius = dp(16).toFloat()
             }
         }, LinearLayout.LayoutParams(dp(56), dp(56)))
         val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         names.addView(TextView(this).apply {
-            text = "LSD"; textSize = 20f; setTypeface(null, Typeface.BOLD); setTextColor(th.accent)
+            text = "LSD"; textSize = 20f; setTypeface(null, Typeface.BOLD); setTextColor(th.folder)
         })
         names.addView(TextView(this).apply { text = "File manager"; textSize = 12f; setTextColor(th.subtext) })
         top.addView(names)
@@ -411,7 +417,7 @@ class MainActivity : Activity() {
             val fraction = (used.toDouble() / total.toDouble() * 1000.0).toInt().coerceIn(8, 1000)
             track.addView(View(this).apply {
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(th.accent); cornerRadius = dp(3).toFloat()
+                    setColor(th.folder); cornerRadius = dp(3).toFloat()
                 }
             }, LinearLayout.LayoutParams(0, -1, fraction.toFloat()))
             box.addView(track, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(6) })
@@ -433,14 +439,16 @@ class MainActivity : Activity() {
         )
     }
 
-    /** Full-width, rounded, accent-coloured "MINIMIZE" button shared by the storage drawer and Settings. */
+    /** Full-width, rounded, theme-main-colour (folder colour) "MINIMIZE" button shared by the storage drawer and Settings. */
     private fun minimizeButton(onClick: () -> Unit): TextView = TextView(this).apply {
         text = "MINIMIZE"; textSize = 16f; setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER; setTextColor(Themes.cur.header)
-        background = roundedBg(Themes.cur.accent, 16, 0x33000000)
+        background = roundedBg(Themes.cur.folder, 16, 0x33000000)
         isClickable = true
         setOnClickListener { onClick() }
     }
+
+    private var settingsDialog: AlertDialog? = null
 
     private fun showSettingsDialog() {
         val hidden = CheckBox(this).apply {
@@ -448,12 +456,13 @@ class MainActivity : Activity() {
             isChecked = !showHidden; buttonTintList = android.content.res.ColorStateList.valueOf(Themes.cur.accent)
         }
         lateinit var dialog: AlertDialog
+        settingsDialog?.dismiss()
         val rippleColor = (Themes.cur.text and 0x00FFFFFF) or 0x22000000
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(20), dp(22), dp(20))
             addView(TextView(this@MainActivity).apply {
                 text = "Settings"; textSize = 20f; setTypeface(null, Typeface.BOLD)
-                setTextColor(Themes.cur.accent); setPadding(0, 0, 0, dp(6))
+                setTextColor(Themes.cur.folder); setPadding(0, 0, 0, dp(6))
             })
             addView(TextView(this@MainActivity).apply {
                 text = "Theme"; textSize = 15f; setTextColor(Themes.cur.subtext); setPadding(0, dp(8), 0, dp(6))
@@ -464,7 +473,7 @@ class MainActivity : Activity() {
                     gravity = Gravity.CENTER; setTextColor(Themes.cur.text)
                     background = roundedBg(Themes.cur.selected, 12, rippleColor)
                     isClickable = true
-                    setOnClickListener { showThemeDialog() }
+                    setOnClickListener { showThemeDialog(onApplied = { dialog.dismiss() }) }
                 },
                 LinearLayout.LayoutParams(-1, dp(48))
             )
@@ -480,6 +489,8 @@ class MainActivity : Activity() {
             )
         }
         dialog = AlertDialog.Builder(this).setView(box).create()
+        settingsDialog = dialog
+        dialog.setOnDismissListener { if (settingsDialog === dialog) settingsDialog = null }
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
             setColor(Themes.cur.dialog); cornerRadius = dp(22).toFloat()
@@ -1365,7 +1376,7 @@ class MainActivity : Activity() {
 
     // ---------- themes ----------
 
-    private fun showThemeDialog() {
+    private fun showThemeDialog(onApplied: () -> Unit = {}) {
         val list = android.widget.ListView(this).apply {
             divider = null
             setPadding(0, dp(6), 0, dp(6))
@@ -1436,6 +1447,10 @@ class MainActivity : Activity() {
                 pendingActiveRight = active === right
             }
             Themes.select(this, th)
+            // the Settings dialog was built with the old colours: close it and
+            // re-open a freshly built one (new theme) once the activity is recreated
+            onApplied()
+            pendingReopenSettings = true
             recreate()
         }
         dlg.show()
