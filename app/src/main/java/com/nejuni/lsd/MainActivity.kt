@@ -932,10 +932,10 @@ class MainActivity : Activity() {
         draw(0)
         dialog.setContentView(sheet)
         dialog.setCanceledOnTouchOutside(true)
-        dialog.window?.apply { setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setLayout(-1, (resources.displayMetrics.heightPixels * .31f).toInt()); setGravity(Gravity.BOTTOM); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); attributes = attributes.apply { dimAmount=.40f } }
+        dialog.window?.apply { setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setLayout(-1, (resources.displayMetrics.heightPixels * .62f).toInt()); setGravity(Gravity.BOTTOM); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); attributes = attributes.apply { dimAmount=.40f } }
         dialog.show()
         Glass.blur(dialog.window)
-        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * .31f).toInt())
+        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * .62f).toInt())
     }
 
     private fun showStreamDialog() {
@@ -1095,45 +1095,21 @@ class MainActivity : Activity() {
         labels.add("Delete")
         labels.add(if (targets.all { it.path in bookmarks() }) "Remove bookmark" else "Bookmark")
         if (targets.size == 1 && !targets[0].isDirectory) labels.add("Open with")
-        showCompactMenu(if (targets.size > 1) "${targets.size} items" else e.displayName, labels) { label ->
-            when (label) {
-                "Cut" -> askTransfer(targets, true)
-                "Copy" -> askTransfer(targets, false)
-                "Extract to" -> askExtract(pane, targets)
-                "Add to" -> showArchiveFormatDialog(pane, targets)
-                "Rename" -> showRenameDialog(targets[0])
-                "Delete" -> confirmDelete(targets)
-                "Bookmark", "Remove bookmark" -> toggleBookmark(targets)
-                "Open with" -> openWithChooser(targets[0])
+        AlertDialog.Builder(this)
+            .setTitle(if (targets.size > 1) "${targets.size} items" else e.displayName)
+            .setItems(labels.toTypedArray()) { _, which ->
+                when (labels[which]) {
+                    "Cut" -> askTransfer(targets, true)
+                    "Copy" -> askTransfer(targets, false)
+                    "Extract to" -> askExtract(pane, targets)
+                    "Add to" -> showArchiveFormatDialog(pane, targets)
+                    "Rename" -> showRenameDialog(targets[0])
+                    "Delete" -> confirmDelete(targets)
+                    "Bookmark", "Remove bookmark" -> toggleBookmark(targets)
+                    "Open with" -> openWithChooser(targets[0])
+                }
             }
-        }
-    }
-
-    /**
-     * Dialog with a list of actions whose rows have exactly the same text size and spacing as the rows of the
-     * Properties / More dialogs (see [addRow]), so every dialog looks uniform.
-     */
-    private fun showCompactMenu(title: String, labels: List<String>, onPick: (String) -> Unit) {
-        lateinit var dlg: AlertDialog
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(8), dp(24), dp(8))
-        }
-        val tv = android.util.TypedValue()
-        theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
-        labels.forEach { label ->
-            box.addView(TextView(this).apply {
-                text = label
-                textSize = 16f
-                setTextColor(Themes.cur.text)
-                setPadding(0, dp(3), 0, dp(3))
-                isClickable = true
-                setBackgroundResource(tv.resourceId)
-                setOnClickListener { dlg.dismiss(); onPick(label) }
-            }, LinearLayout.LayoutParams(-1, -2))
-        }
-        dlg = AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(box) }).create()
-        dlg.show()
+            .show()
     }
 
     // ---------- rename ----------
@@ -1912,10 +1888,14 @@ class MainActivity : Activity() {
             toast("Archives can't be created from or into the Termux folder. Use shared storage.")
             return
         }
-        showCompactMenu("Create archive", listOf("ZIP", "TAR")) { label ->
-            val destination = if (pane === left) right else left
-            showArchiveNameDialog(files, destination.dir, if (label == "ZIP") ArchiveOps.ZIP else ArchiveOps.TAR)
-        }
+        AlertDialog.Builder(this)
+            .setTitle("Create archive")
+            .setItems(arrayOf("ZIP", "TAR")) { _, which ->
+                val destination = if (pane === left) right else left
+                showArchiveNameDialog(files, destination.dir, if (which == 0) ArchiveOps.ZIP else ArchiveOps.TAR)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showArchiveNameDialog(files: List<File>, destination: File, format: String) {
