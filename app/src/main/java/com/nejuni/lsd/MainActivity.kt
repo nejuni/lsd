@@ -402,6 +402,11 @@ class MainActivity : Activity() {
         content.addView(drawerHeader(0))
         pill(R.drawable.ic_folder, "Internal storage") { active.navigate(File(rootPath)); close() }
         sdCards().forEach { (label, dir) -> pill(R.drawable.ic_folder, label) { active.navigate(dir); close() } }
+        // Termux private folder (connected through the document provider, see Vfs)
+        if (Vfs.isGranted()) pill(R.drawable.ic_folder, "Termux") { openTermux(); close() }
+        // folders added earlier with "Add local storage"
+        loadStorageLocations().filter { File(it).isDirectory && it != rootPath && sdCards().none { c -> c.second.path == it } }
+            .forEach { path -> pill(R.drawable.ic_folder, File(path).name.ifBlank { path }) { active.navigate(File(path)); close() } }
         pill(R.drawable.ic_add, "Add local storage") { addLocalStorage(); close() }
         pill(R.drawable.ic_file, "Text Editor") {
             val start = File(cacheDir, "shared").apply { mkdirs() }
@@ -624,7 +629,14 @@ class MainActivity : Activity() {
     }
 
     private fun addLocalStorage() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        // The system picker lists every storage provider in its side menu, including "Termux" (its private
+        // folder, published through Storage Access Framework). Pick it, open the folder, tap "Use this folder".
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            )
+        }
         try {
             startActivityForResult(intent, STORAGE_PICKER_REQUEST)
         } catch (_: ActivityNotFoundException) {
@@ -641,9 +653,13 @@ class MainActivity : Activity() {
         }
         if (requestCode != STORAGE_PICKER_REQUEST || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (uri.authority == Vfs.TERMUX_AUTHORITY) { // the "Termux" drive shown by the system picker
+            handleTermuxResult(resultCode, data)
+            return
+        }
         val path = try { localStoragePath(uri) } catch (_: Throwable) { null }
         if (path == null || !File(path).isDirectory) {
-            toast("Choose a folder on device storage")
+            toast("Choose a folder on device storage, or the Termux drive")
             return
         }
         val prefs = getSharedPreferences("lsd", MODE_PRIVATE)
@@ -916,10 +932,10 @@ class MainActivity : Activity() {
         draw(0)
         dialog.setContentView(sheet)
         dialog.setCanceledOnTouchOutside(true)
-        dialog.window?.apply { setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setLayout(-1, (resources.displayMetrics.heightPixels * .62f).toInt()); setGravity(Gravity.BOTTOM); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); attributes = attributes.apply { dimAmount=.40f } }
+        dialog.window?.apply { setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)); setLayout(-1, (resources.displayMetrics.heightPixels * .31f).toInt()); setGravity(Gravity.BOTTOM); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); attributes = attributes.apply { dimAmount=.40f } }
         dialog.show()
         Glass.blur(dialog.window)
-        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * .62f).toInt())
+        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * .31f).toInt())
     }
 
     private fun showStreamDialog() {
@@ -1079,21 +1095,45 @@ class MainActivity : Activity() {
         labels.add("Delete")
         labels.add(if (targets.all { it.path in bookmarks() }) "Remove bookmark" else "Bookmark")
         if (targets.size == 1 && !targets[0].isDirectory) labels.add("Open with")
-        AlertDialog.Builder(this)
-            .setTitle(if (targets.size > 1) "${targets.size} items" else e.displayName)
-            .setItems(labels.toTypedArray()) { _, which ->
-                when (labels[which]) {
-                    "Cut" -> askTransfer(targets, true)
-                    "Copy" -> askTransfer(targets, false)
-                    "Extract to" -> askExtract(pane, targets)
-                    "Add to" -> showArchiveFormatDialog(pane, targets)
-                    "Rename" -> showRenameDialog(targets[0])
-                    "Delete" -> confirmDelete(targets)
-                    "Bookmark", "Remove bookmark" -> toggleBookmark(targets)
-                    "Open with" -> openWithChooser(targets[0])
-                }
+        showCompactMenu(if (targets.size > 1) "${targets.size} items" else e.displayName, labels) { label ->
+            when (label) {
+                "Cut" -> askTransfer(targets, true)
+                "Copy" -> askTransfer(targets, false)
+                "Extract to" -> askExtract(pane, targets)
+                "Add to" -> showArchiveFormatDialog(pane, targets)
+                "Rename" -> showRenameDialog(targets[0])
+                "Delete" -> confirmDelete(targets)
+                "Bookmark", "Remove bookmark" -> toggleBookmark(targets)
+                "Open with" -> openWithChooser(targets[0])
             }
-            .show()
+        }
+    }
+
+    /**
+     * Dialog with a list of actions whose rows have exactly the same text size and spacing as the rows of the
+     * Properties / More dialogs (see [addRow]), so every dialog looks uniform.
+     */
+    private fun showCompactMenu(title: String, labels: List<String>, onPick: (String) -> Unit) {
+        lateinit var dlg: AlertDialog
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+        }
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+        labels.forEach { label ->
+            box.addView(TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(Themes.cur.text)
+                setPadding(0, dp(3), 0, dp(3))
+                isClickable = true
+                setBackgroundResource(tv.resourceId)
+                setOnClickListener { dlg.dismiss(); onPick(label) }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        dlg = AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(box) }).create()
+        dlg.show()
     }
 
     // ---------- rename ----------
@@ -1872,14 +1912,10 @@ class MainActivity : Activity() {
             toast("Archives can't be created from or into the Termux folder. Use shared storage.")
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("Create archive")
-            .setItems(arrayOf("ZIP", "TAR")) { _, which ->
-                val destination = if (pane === left) right else left
-                showArchiveNameDialog(files, destination.dir, if (which == 0) ArchiveOps.ZIP else ArchiveOps.TAR)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showCompactMenu("Create archive", listOf("ZIP", "TAR")) { label ->
+            val destination = if (pane === left) right else left
+            showArchiveNameDialog(files, destination.dir, if (label == "ZIP") ArchiveOps.ZIP else ArchiveOps.TAR)
+        }
     }
 
     private fun showArchiveNameDialog(files: List<File>, destination: File, format: String) {

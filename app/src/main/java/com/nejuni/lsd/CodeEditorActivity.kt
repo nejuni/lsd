@@ -783,21 +783,9 @@ class CodeEditorActivity : Activity() {
         val dialog = Dialog(this)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             background = Glass.panel(26f, resources.displayMetrics.density, strength = 1.6f, fillAlpha = 0.96f)
         }
-        val query = EditText(this).apply {
-            hint = "Type command"
-            setSingleLine(true)
-            textSize = 17f
-            setTextColor(c.text)
-            setHintTextColor(c.hint)
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            background = Glass.chip(16f, resources.displayMetrics.density, active = true)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-        }
-        content.addView(query, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
         val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply {
             isFillViewport = false
@@ -844,40 +832,35 @@ class CodeEditorActivity : Activity() {
                 }
                 val label = TextView(this).apply {
                     text = action.label
-                    textSize = 16f
+                    textSize = 14f
                     setTextColor(c.text)
                     gravity = Gravity.CENTER_VERTICAL
                     text = "⌘   ${action.label}"
                     setTextColor(c.text)
                 }
-                row.addView(label, LinearLayout.LayoutParams(0, dp(48), 1f))
+                row.addView(label, LinearLayout.LayoutParams(0, dp(36), 1f))
                 if (action.shortcut.isNotEmpty()) row.addView(TextView(this).apply {
                     text = action.shortcut
                     textSize = 12f
                     setTextColor(c.subtext)
                     gravity = Gravity.CENTER_VERTICAL
                 })
-                items.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+                items.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)))
             }
         }
         render("")
-        query.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, st: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, st: Int, before: Int, count: Int) = render(s?.toString().orEmpty())
-            override fun afterTextChanged(s: Editable?) = Unit
-        })
         dialog.setContentView(content)
+        val paletteW = (minOf(resources.displayMetrics.widthPixels - dp(40), dp(460)) * 0.75f).toInt()
+        val paletteH = (resources.displayMetrics.heightPixels * 0.39f).toInt() // half of the old 78%
         dialog.setOnShowListener {
             val w = dialog.window ?: return@setOnShowListener
             w.setBackgroundDrawableResource(android.R.color.transparent)
-            w.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(460)), (resources.displayMetrics.heightPixels * 0.78f).toInt())
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            query.requestFocus()
-            query.post { getSystemService(InputMethodManager::class.java).showSoftInput(query, InputMethodManager.SHOW_IMPLICIT) }
+            w.setLayout(paletteW, paletteH)
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         }
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(460)), (resources.displayMetrics.heightPixels * 0.78f).toInt())
+        dialog.window?.setLayout(paletteW, paletteH)
         Glass.blur(dialog.window)
     }
 
