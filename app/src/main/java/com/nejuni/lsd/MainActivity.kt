@@ -154,14 +154,12 @@ class MainActivity : Activity() {
                 menu.add(0, 3, 1, "Sort")
                 menu.add(0, 4, 2, if (isHome(active)) "Remove home" else "Set as Home")
                 menu.add(0, 5, 3, "Shared files")
-                menu.add(0, 6, 4, "Settings")
                 setOnMenuItemClickListener {
                     when (it.itemId) {
                         1 -> showSearchDialog()
                         3 -> showSortDialog()
                         4 -> toggleHome()
                         5 -> showSharedFolder()
-                        6 -> showSettingsDialog()
                     }
                     true
                 }
@@ -344,11 +342,19 @@ class MainActivity : Activity() {
             panel.addView(item, LinearLayout.LayoutParams(-1, dp(54)))
         }
         val statusTop = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: dp(24)
-        panel.addView(TextView(this).apply {
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22), statusTop, dp(16), 0); setBackgroundColor(Themes.cur.header)
+        }
+        head.addView(TextView(this).apply {
             text = "LSD"; textSize = 20f; setTypeface(null, Typeface.BOLD)
             setTextColor(Themes.cur.accent); gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), statusTop, dp(16), 0); setBackgroundColor(Themes.cur.header)
-        }, LinearLayout.LayoutParams(-1, statusTop + dp(62)))
+        })
+        // the launcher icon of the selected theme, right after the title
+        head.addView(ImageView(this).apply {
+            setImageResource(themeIconRes()); scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(10) })
+        panel.addView(head, LinearLayout.LayoutParams(-1, statusTop + dp(62)))
         row("Internal storage", R.drawable.ic_folder) { active.navigate(File(rootPath)) }
         sdCards().forEach { (label, dir) -> row(label, R.drawable.ic_folder) { active.navigate(dir) } }
         row("Add local storage", R.drawable.ic_add) { addLocalStorage() }
@@ -356,6 +362,7 @@ class MainActivity : Activity() {
             val start = File(cacheDir, "shared").apply { mkdirs() }
             CodeEditorActivity.openDraft(this, start.absolutePath)
         }
+        row("Settings", R.drawable.ic_player_settings) { showSettingsDialog() }
         panel.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         popup = PopupWindow(panel, minOf((resources.displayMetrics.widthPixels * 0.74f).toInt(), resources.displayMetrics.widthPixels - dp(16)), -1, true)
         val navBottom = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: dp(24)
@@ -364,25 +371,38 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(16), 0, dp(16), dp(20) + navBottom) }
         )
         popup.elevation = dp(12).toFloat()
+        popup.animationStyle = R.style.LsdDrawerAnim // slides in from the left, out to the left
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         popup.isOutsideTouchable = true
         popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, 0, 0)
+    }
+
+    /** Launcher icon (mipmap) that matches the selected theme. */
+    private fun themeIconRes(): Int {
+        val name = if (Themes.cur.id == "lsd") "ic_launcher" else "ic_launcher_" + Themes.cur.id
+        val id = resources.getIdentifier(name, "mipmap", packageName)
+        return if (id != 0) id else R.mipmap.ic_launcher
+    }
+
+    /** Rounded fill with a ripple, used by the themed buttons and dialogs. */
+    private fun roundedBg(color: Int, radiusDp: Int, ripple: Int): android.graphics.drawable.Drawable {
+        val radius = dp(radiusDp).toFloat()
+        val face = android.graphics.drawable.GradientDrawable().apply {
+            setColor(color); cornerRadius = radius
+        }
+        val mask = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.BLACK); cornerRadius = radius
+        }
+        return android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(ripple), face, mask
+        )
     }
 
     /** Full-width, rounded, accent-coloured "MINIMIZE" button shared by the storage drawer and Settings. */
     private fun minimizeButton(onClick: () -> Unit): TextView = TextView(this).apply {
         text = "MINIMIZE"; textSize = 16f; setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER; setTextColor(Themes.cur.header)
-        val radius = dp(16).toFloat()
-        val face = android.graphics.drawable.GradientDrawable().apply {
-            setColor(Themes.cur.accent); cornerRadius = radius
-        }
-        val mask = android.graphics.drawable.GradientDrawable().apply {
-            setColor(Color.BLACK); cornerRadius = radius
-        }
-        background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x33000000), face, mask
-        )
+        background = roundedBg(Themes.cur.accent, 16, 0x33000000)
         isClickable = true
         setOnClickListener { onClick() }
     }
@@ -393,16 +413,27 @@ class MainActivity : Activity() {
             isChecked = !showHidden; buttonTintList = android.content.res.ColorStateList.valueOf(Themes.cur.accent)
         }
         lateinit var dialog: AlertDialog
+        val rippleColor = (Themes.cur.text and 0x00FFFFFF) or 0x22000000
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), dp(20))
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(20), dp(22), dp(20))
             addView(TextView(this@MainActivity).apply {
-                text = "Theme"; textSize = 15f; setTextColor(Themes.cur.subtext); setPadding(0, dp(8), 0, dp(4))
+                text = "Settings"; textSize = 20f; setTypeface(null, Typeface.BOLD)
+                setTextColor(Themes.cur.accent); setPadding(0, 0, 0, dp(6))
             })
-            addView(Button(this@MainActivity).apply {
-                text = Themes.cur.name; setTextColor(Themes.cur.text)
-                setOnClickListener { showThemeDialog() }
+            addView(TextView(this@MainActivity).apply {
+                text = "Theme"; textSize = 15f; setTextColor(Themes.cur.subtext); setPadding(0, dp(8), 0, dp(6))
             })
-            addView(hidden, LinearLayout.LayoutParams(-1, dp(52)))
+            addView(
+                TextView(this@MainActivity).apply {
+                    text = Themes.cur.name.uppercase(); textSize = 15f; setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER; setTextColor(Themes.cur.text)
+                    background = roundedBg(Themes.cur.selected, 12, rippleColor)
+                    isClickable = true
+                    setOnClickListener { showThemeDialog() }
+                },
+                LinearLayout.LayoutParams(-1, dp(48))
+            )
+            addView(hidden, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
             addView(
                 minimizeButton {
                     showHidden = !hidden.isChecked
@@ -413,9 +444,11 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(20) }
             )
         }
-        dialog = AlertDialog.Builder(this).setTitle("Settings").setView(box).create()
+        dialog = AlertDialog.Builder(this).setView(box).create()
         dialog.show()
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Themes.cur.dialog))
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
+            setColor(Themes.cur.dialog); cornerRadius = dp(22).toFloat()
+        })
     }
 
     private fun addLocalStorage() {
