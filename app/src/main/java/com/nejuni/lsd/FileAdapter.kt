@@ -65,6 +65,17 @@ class FileAdapter(private val pane: Pane) : RecyclerView.Adapter<FileAdapter.VH>
             if (p != RecyclerView.NO_POSITION) pane.onLongClick(pane.entries[p], p)
             true
         }
+        // The icon is its own tap target: while a selection is active it plays / opens the file
+        // (the selection is kept); everywhere else on the row toggles selection.
+        h.icon.setOnClickListener {
+            val p = h.bindingAdapterPosition
+            if (p != RecyclerView.NO_POSITION) pane.onIconClick(pane.entries[p], p)
+        }
+        h.icon.setOnLongClickListener {
+            val p = h.bindingAdapterPosition
+            if (p != RecyclerView.NO_POSITION) pane.onLongClick(pane.entries[p], p)
+            true
+        }
     }
 
     private fun generic(iv: ImageView, res: Int, tint: ColorStateList) {

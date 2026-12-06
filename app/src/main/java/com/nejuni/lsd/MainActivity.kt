@@ -138,8 +138,8 @@ class MainActivity : Activity() {
 
         findViewById<View>(R.id.btnCopy).setOnClickListener { stash(false) }
         findViewById<View>(R.id.btnCut).setOnClickListener { stash(true) }
-        findViewById<View>(R.id.btnAll).setOnClickListener { if (panesReady) active.selectAll() }
-        findViewById<View>(R.id.btnCancel).setOnClickListener { if (panesReady) active.clearSelection() }
+        findViewById<View>(R.id.btnAll).setOnClickListener { if (panesReady) (selPane() ?: active).selectAll() }
+        findViewById<View>(R.id.btnCancel).setOnClickListener { if (panesReady) selPane()?.clearSelection() }
 
         findViewById<View>(R.id.btnMenu).setOnClickListener { v ->
             if (!panesReady) return@setOnClickListener
@@ -519,9 +519,7 @@ class MainActivity : Activity() {
 
     fun setActive(p: Pane) {
         if (!panesReady || active === p) return
-        val old = active
         active = p
-        old.clearSelection()
         refreshIndicators()
         onSelectionChanged()
     }
@@ -646,9 +644,26 @@ class MainActivity : Activity() {
         if (panesReady && p === active) updateHeader()
     }
 
+    private fun otherPane(p: Pane): Pane = if (p === left) right else left
+
+    /** The pane that currently holds a selection (the active one first), or null. Only one pane holds a selection at a time. */
+    private fun selPane(): Pane? {
+        if (!panesReady) return null
+        if (active.selected.isNotEmpty()) return active
+        val o = otherPane(active)
+        return if (o.selected.isNotEmpty()) o else null
+    }
+
+    /** A pane is about to select something: the other pane's selection is dropped (one selection source at a time). */
+    fun onSelectionStarting(p: Pane) {
+        if (!panesReady) return
+        val o = otherPane(p)
+        if (o.selected.isNotEmpty()) o.clearSelection()
+    }
+
     fun onSelectionChanged() {
         if (!panesReady) return
-        val sel = active.selected.isNotEmpty()
+        val sel = selPane() != null
         barSel.visibility = if (sel) View.VISIBLE else View.GONE
         barNav.visibility = if (sel) View.GONE else View.VISIBLE
         updateHeader()
@@ -657,15 +672,17 @@ class MainActivity : Activity() {
     private fun updateHeader() {
         val path = active.displayPath
         pathText.text = if (path.endsWith("/")) path else "$path/"
-        infoText.text = if (active.selected.isNotEmpty()) {
-            "${active.selected.size} selected"
-        } else if (active.searching) {
+        // the "N selected" line belongs to the pane that holds the selection; the other pane shows its usual info
+        val selCount = if (selPane() === active) active.selected.size else 0
+        val prefix = if (selCount > 0) "$selCount selected  " else ""
+        infoText.text = prefix + if (active.searching) {
             "Search ${if (active.searchContent) "in files " else ""}\"${active.searchQuery}\": ${active.folders + active.files} found" + (if (active.searchBusy) " · searching…" else "")
         } else if (active.isArchivePreview) {
             "Folders: ${active.folders}  Files: ${active.files}" +
                 (if (active.archiveTruncated) "  Preview limited" else "")
         } else {
-            "Folders: ${active.folders}  Files: ${active.files}  Disk: ${disk()}"
+            // while something is selected the disk figure is left out so the line stays on one row
+            "Folders: ${active.folders}  Files: ${active.files}" + (if (selCount > 0) "" else "  Disk: ${disk()}")
         }
     }
 
@@ -690,25 +707,26 @@ class MainActivity : Activity() {
     /** Selection-bar Copy / Cut buttons. */
     private fun stash(cut: Boolean) {
         if (!panesReady) return
-        val f = active.selectedFiles()
-        if (f.isEmpty()) {
+        val src = selPane()
+        val f = src?.selectedFiles().orEmpty()
+        if (src == null || f.isEmpty()) {
             toast("Select files first (long-press)")
             return
         }
-        askTransfer(f, cut)
+        askTransfer(f, cut, src)
     }
 
     /**
      * Cut / Copy: move / copy [f] straight into the folder the OTHER pane is showing (no prompt).
      */
-    private fun askTransfer(f: List<File>, cut: Boolean) {
+    private fun askTransfer(f: List<File>, cut: Boolean, src: Pane = active) {
         if (!panesReady || f.isEmpty()) return
-        val dest = (if (active === left) right else left).dir
+        val dest = otherPane(src).dir
         if (cut && f.all { it.parentFile?.path == dest.path }) {
             toast("Open another folder in the other pane first")
             return
         }
-        if (panesReady) active.clearSelection()
+        src.clearSelection()
         OpService.start(this, f.map { it.path }, dest.path, cut)
     }
 
@@ -1704,8 +1722,9 @@ class MainActivity : Activity() {
             finish()
             return
         }
-        if (active.selected.isNotEmpty()) {
-            active.clearSelection()
+        val holder = selPane()
+        if (holder != null) {
+            holder.clearSelection()
             return
         }
         if (active.searching) {
