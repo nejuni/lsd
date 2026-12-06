@@ -2,12 +2,12 @@ package com.nejuni.lsd
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -48,6 +48,8 @@ import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -61,6 +63,17 @@ import java.util.regex.Pattern
  */
 class CodeEditorActivity : Activity() {
     private lateinit var file: File
+    private data class EditorTab(
+        var path: String,
+        var title: String,
+        var cursor: Int = 0,
+        var draft: Boolean = false,
+        var originDir: String = "",
+    )
+    private val tabs = ArrayList<EditorTab>()
+    private var activeTab = 0
+    private var loadGeneration = 0
+    private var tabSwitchPending = false
     private lateinit var editor: CodeEditText
     private lateinit var scroll: ScrollView
     private lateinit var nameView: TextView
@@ -70,6 +83,9 @@ class CodeEditorActivity : Activity() {
     private lateinit var saveBtn: ImageButton
     private lateinit var editBtn: ImageButton
     private lateinit var jumpBtn: ImageButton
+    private lateinit var newTabBtn: ImageButton
+    private lateinit var tabsRow: LinearLayout
+    private var activeTabLabel: TextView? = null
     private lateinit var keyBar: View
     private lateinit var findBar: View
     private lateinit var findInput: EditText
@@ -98,6 +114,7 @@ class CodeEditorActivity : Activity() {
 
     // ---- undo / redo ----
     private class Edit(var start: Int, var removed: String, var added: String)
+    private data class PaletteAction(val label: String, val shortcut: String = "", val enabled: () -> Boolean = { true }, val run: () -> Unit)
 
     private val undoStack = ArrayList<Edit>()
     private val redoStack = ArrayList<Edit>()
@@ -108,8 +125,10 @@ class CodeEditorActivity : Activity() {
     private val highlightHandler = Handler(Looper.getMainLooper())
     private val highlightTask = Runnable { highlight(editor.text) }
 
-    private val language: String get() = languageOverride ?: languageFor(file)
-    private val baseTitle: String by lazy { file.name + if (hasNoExtension(file.name)) " (.sh)" else "" }
+    private val language: String get() = languageOverride ?: if (tabs.getOrNull(activeTab)?.draft == true) "text" else languageFor(file)
+    private val baseTitle: String get() = tabs.getOrNull(activeTab)?.let {
+        if (it.draft) it.title else it.title + if (hasNoExtension(it.title)) " (.sh)" else ""
+    } ?: file.name
 
     private val cComment by lazy { Themes.cur.com }
     private val cString by lazy { Themes.cur.str }
@@ -155,8 +174,10 @@ class CodeEditorActivity : Activity() {
             finish()
             return
         }
-        file = Vfs.file(path)
+        restoreTabs(path)
+        file = Vfs.file(tabs[activeTab].path)
         languageOverride = getSharedPreferences("editor", MODE_PRIVATE).getString("syntax:${file.absolutePath}", null)
+        softWrap = getSharedPreferences("editor", MODE_PRIVATE).getBoolean("softWrap", true)
         if (!file.isFile || file.length() > MAX_EDIT_BYTES) {
             Toast.makeText(this, "File is missing or larger than 2 MB", Toast.LENGTH_LONG).show()
             finish()
@@ -164,6 +185,269 @@ class CodeEditorActivity : Activity() {
         }
         buildUi()
         loadFile()
+    }
+
+    private fun restoreTabs(incomingPath: String) {
+        val prefs = getSharedPreferences("editor_session", MODE_PRIVATE)
+        val draftRoot = File(filesDir, "editor-tabs").absolutePath.trimEnd('/') + "/"
+        val stored = prefs.getString("tabs", null)
+        if (stored != null) try {
+            val array = JSONArray(stored)
+            for (i in 0 until minOf(array.length(), 20)) {
+                val item = array.optJSONObject(i) ?: continue
+                val path = item.optString("path")
+                if (path.isBlank() || tabs.any { it.path == path }) continue
+                val draft = item.optBoolean("draft")
+                if (draft && (!path.startsWith(draftRoot) || !File(path).isFile)) continue
+                if (!draft && !runCatching { Vfs.file(path).isFile }.getOrDefault(false)) continue
+                tabs.add(EditorTab(path, item.optString("title", File(path).name), item.optInt("cursor", 0), draft, item.optString("originDir")))
+            }
+        } catch (_: Throwable) {
+            tabs.clear()
+        }
+        val existing = tabs.indexOfFirst { it.path == incomingPath }
+        if (existing >= 0) activeTab = existing
+        else {
+            val incoming = Vfs.file(incomingPath)
+            tabs.add(0, EditorTab(incomingPath, incoming.name, 0, false, incoming.parent ?: ""))
+            activeTab = 0
+        }
+        if (tabs.isEmpty()) {
+            val incoming = Vfs.file(incomingPath)
+            tabs.add(EditorTab(incomingPath, incoming.name, 0, false, incoming.parent ?: ""))
+            activeTab = 0
+        }
+        persistTabs()
+    }
+
+    private fun persistTabs() {
+        val array = JSONArray()
+        tabs.forEach { tab ->
+            array.put(JSONObject().put("path", tab.path).put("title", tab.title).put("cursor", tab.cursor)
+                .put("draft", tab.draft).put("originDir", tab.originDir))
+        }
+        getSharedPreferences("editor_session", MODE_PRIVATE).edit()
+            .putString("tabs", array.toString()).putInt("active", activeTab).apply()
+    }
+
+    private fun renderTabs() {
+        if (!::tabsRow.isInitialized) return
+        activeTabLabel = null
+        tabsRow.removeAllViews()
+        tabs.forEachIndexed { index, tab ->
+            val isActive = index == activeTab
+            val title = if (tab.draft) tab.title else tab.title + if (hasNoExtension(tab.title)) " (.sh)" else ""
+            val label = TextView(this).apply {
+                text = (if (isActive && isDirty()) "• " else "") + title
+                textSize = 14f
+                setTextColor(if (isActive) Themes.cur.text else Themes.cur.subtext)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), 0, dp(3), 0)
+                isClickable = true
+                background = selectableBg()
+                setOnClickListener { selectTab(index) }
+                setOnLongClickListener { closeTab(index); true }
+            }
+            if (isActive) activeTabLabel = label
+            val close = TextView(this).apply {
+                text = "×"
+                textSize = 19f
+                gravity = Gravity.CENTER
+                setTextColor(if (isActive) Themes.cur.icon else Themes.cur.hint)
+                minWidth = dp(34)
+                isClickable = true
+                background = selectableBg()
+                contentDescription = "Close ${tab.title}"
+                setOnClickListener { closeTab(index) }
+            }
+            val line = View(this).apply { setBackgroundColor(if (isActive) Themes.cur.accent else Themes.cur.header) }
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(if (isActive) Themes.cur.panel else Themes.cur.header)
+                addView(LinearLayout(this@CodeEditorActivity).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(label, LinearLayout.LayoutParams(dp(118), dp(40)))
+                    addView(close, LinearLayout.LayoutParams(dp(34), dp(40)))
+                })
+                addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2)))
+            }
+            tabsRow.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)))
+        }
+        val add = TextView(this).apply {
+            text = "+"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(Themes.cur.icon)
+            contentDescription = "New tab"
+            background = selectableBg()
+            setOnClickListener { createTab() }
+        }
+        tabsRow.addView(add, LinearLayout.LayoutParams(dp(48), dp(42)))
+    }
+
+    private fun createTab() {
+        if (tabs.size >= 20 || tabSwitchPending) return
+        tabSwitchPending = true
+        autoSaveCurrent { ok ->
+            if (!ok) { tabSwitchPending = false; return@autoSaveCurrent }
+            val dir = tabs.getOrNull(activeTab)?.let { if (it.draft) it.originDir else file.parent }.orEmpty()
+            val number = (tabs.mapNotNull { Regex("^Untitled-(\\d+)$").matchEntire(it.title)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 0) + 1
+            val draft = File(File(filesDir, "editor-tabs").apply { mkdirs() }, "draft-${System.currentTimeMillis()}-$number.txt")
+            try {
+                draft.writeText("")
+                tabs.add(EditorTab(draft.absolutePath, "Untitled-$number", 0, true, dir))
+                activateTab(tabs.lastIndex)
+            } catch (_: Throwable) {
+                tabSwitchPending = false
+                Toast.makeText(this, "Couldn't create a new tab", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun selectTab(index: Int) {
+        if (index !in tabs.indices || index == activeTab || tabSwitchPending) return
+        tabSwitchPending = true
+        autoSaveCurrent { ok ->
+            if (ok) activateTab(index) else tabSwitchPending = false
+        }
+    }
+
+    private fun activateTab(index: Int, captureCurrent: Boolean = true) {
+        if (index !in tabs.indices) return
+        tabSwitchPending = true
+        val oldTab = tabs.getOrNull(activeTab)
+        if (captureCurrent && oldTab != null && ::editor.isInitialized) oldTab.cursor = editor.selectionEnd.coerceAtLeast(0)
+        if (::editor.isInitialized) {
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(editor.windowToken, 0)
+            editMode = false
+            editor.editing = false
+            editor.setShowSoftInputOnFocus(false)
+            if (::editBtn.isInitialized) {
+                editBtn.setImageResource(R.drawable.ic_player_lock)
+                editBtn.setColorFilter(Themes.cur.icon)
+            }
+            editor.clearFocus()
+            highlighting = true
+            editor.setText("")
+            highlighting = false
+        }
+        activeTab = index
+        file = Vfs.file(tabs[index].path)
+        languageOverride = getSharedPreferences("editor", MODE_PRIVATE).getString("syntax:${file.absolutePath}", null)
+        savedText = ""
+        loaded = false
+        undoStack.clear()
+        redoStack.clear()
+        positionHistory.clear()
+        positionHistoryIndex = -1
+        updateHistoryButtons()
+        persistTabs()
+        renderTabs()
+        if (::nameView.isInitialized) nameView.text = baseTitle
+        if (::editBtn.isInitialized) editBtn.setColorFilter(Themes.cur.icon)
+        loadFile()
+        tabSwitchPending = false
+    }
+
+    private fun autoSaveCurrent(done: (Boolean) -> Unit) {
+        if (!loaded) { done(true); return }
+        val content = editor.text.toString()
+        if (content == savedText) { done(true); return }
+        val savingFile = file
+        io.execute {
+            val ok = try {
+                Vfs.openOut(savingFile).bufferedWriter(Charsets.UTF_8).use { it.write(content) }
+                true
+            } catch (_: Throwable) { false }
+            runOnUiThread {
+                if (ok && file.path == savingFile.path) {
+                    savedText = content
+                    updateDirty()
+                    renderTabs()
+                } else if (!ok) {
+                    Toast.makeText(this, "Couldn't auto-save ${savingFile.name}; tab kept open", Toast.LENGTH_LONG).show()
+                }
+                done(ok)
+            }
+        }
+    }
+
+    private fun closeTab(index: Int) {
+        if (index !in tabs.indices || tabSwitchPending) return
+        if (index != activeTab) {
+            val removed = tabs.removeAt(index)
+            if (removed.draft) File(removed.path).delete()
+            if (index < activeTab) activeTab--
+            persistTabs(); renderTabs()
+            return
+        }
+        tabSwitchPending = true
+        autoSaveCurrent { ok ->
+            if (!ok) { tabSwitchPending = false; return@autoSaveCurrent }
+            tabs[index].cursor = editor.selectionEnd.coerceAtLeast(0)
+            val removed = tabs.removeAt(index)
+            if (removed.draft) File(removed.path).delete()
+            if (tabs.isEmpty()) {
+                activeTab = 0
+                persistTabs()
+                finish()
+                return@autoSaveCurrent
+            }
+            activeTab = (index - 1).coerceAtLeast(0)
+            activateTab(activeTab, captureCurrent = false)
+        }
+    }
+
+    private fun saveAs() {
+        if (!loaded) return
+        val input = EditText(this).apply {
+            setText(if (tabs[activeTab].draft) tabs[activeTab].title + ".txt" else tabs[activeTab].title)
+            setSelection(length())
+            setSingleLine(true)
+            setTextColor(Themes.cur.text)
+            setHintTextColor(Themes.cur.hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val parent = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+        val dialog = AlertDialog.Builder(this).setTitle("Save As").setView(parent)
+            .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = input.text.toString().trim()
+                val dir = Vfs.file(tabs[activeTab].originDir.ifBlank { file.parent.orEmpty() })
+                if (name.isBlank() || name in setOf(".", "..") || name.contains('/') || name.contains('\\') || !dir.isDirectory) {
+                    Toast.makeText(this, "Enter a valid filename", Toast.LENGTH_SHORT).show(); return@setOnClickListener
+                }
+                val target = Vfs.child(dir, name)
+                if (target.exists()) { Toast.makeText(this, "File already exists", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                val content = editor.text.toString()
+                tabSwitchPending = true
+                io.execute {
+                    val ok = try { Vfs.openOut(target).bufferedWriter(Charsets.UTF_8).use { it.write(content) }; true } catch (_: Throwable) { false }
+                    runOnUiThread {
+                        if (ok) {
+                            val tab = tabs[activeTab]
+                            if (tab.draft) File(tab.path).delete()
+                            tab.path = target.path; tab.title = target.name; tab.draft = false
+                            tab.originDir = target.parent ?: tab.originDir
+                            file = target; savedText = content
+                            val syntaxPrefs = getSharedPreferences("editor", MODE_PRIVATE).edit()
+                            if (languageOverride == null) syntaxPrefs.remove("syntax:${target.absolutePath}")
+                            else syntaxPrefs.putString("syntax:${target.absolutePath}", languageOverride)
+                            syntaxPrefs.apply()
+                            persistTabs(); renderTabs(); updateDirty(); dialog.dismiss()
+                        } else Toast.makeText(this, "Couldn't save file", Toast.LENGTH_LONG).show()
+                        tabSwitchPending = false
+                    }
+                }
+            }
+            input.requestFocus()
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            input.post { getSystemService(InputMethodManager::class.java).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }
+        }
+        dialog.show()
     }
 
     // ------------------------------------------------------------------ UI
@@ -188,7 +472,7 @@ class CodeEditorActivity : Activity() {
         undoBtn = iconButton(R.drawable.ic_undo, "Undo") { undo() }
         redoBtn = iconButton(R.drawable.ic_redo, "Redo") { redo() }
         saveBtn = iconButton(R.drawable.ic_save, "Save") { saveFile() }
-        editBtn = iconButton(R.drawable.ic_edit, "Edit") { setEditing(!editMode) }
+        editBtn = iconButton(R.drawable.ic_player_lock, "Edit file") { setEditing(!editMode) }
         jumpBtn = iconButton(R.drawable.ic_jump_end, "Go to end of file") { jump() }
         val moreBtn = iconButton(R.drawable.ic_more, "More") { showMoreMenu(it) }
         toolbar.addView(menuBtn)
@@ -196,10 +480,21 @@ class CodeEditorActivity : Activity() {
         toolbar.addView(undoBtn)
         toolbar.addView(redoBtn)
         toolbar.addView(saveBtn)
+        newTabBtn = iconButton(R.drawable.ic_add, "New tab") { createTab() }
+        toolbar.addView(newTabBtn)
         toolbar.addView(editBtn)
-        toolbar.addView(jumpBtn)
         toolbar.addView(moreBtn)
         root.addView(toolbar, LinearLayout.LayoutParams(match, dp(52)))
+
+        val tabsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(Themes.cur.header)
+        }
+        tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        tabsScroll.addView(tabsRow, FrameLayout.LayoutParams(wrap, dp(42)))
+        root.addView(tabsScroll, LinearLayout.LayoutParams(match, dp(42)))
+        renderTabs()
 
         // ---- info row: file name | line:col  UTF-8 ----
         val info = LinearLayout(this).apply {
@@ -222,7 +517,7 @@ class CodeEditorActivity : Activity() {
         }
         info.addView(nameView, LinearLayout.LayoutParams(0, wrap, 1f))
         info.addView(posView, LinearLayout.LayoutParams(wrap, wrap))
-        root.addView(info, LinearLayout.LayoutParams(match, dp(34)))
+        // File names live in the tab strip; keep the editor viewport close to the reference layout.
         root.addView(
             View(this).apply { setBackgroundColor(Themes.cur.selected) },
             LinearLayout.LayoutParams(match, 1)
@@ -260,7 +555,7 @@ class CodeEditorActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = false
-            setHorizontallyScrolling(false) // word wrap
+            setHorizontallyScrolling(!softWrap) // wrap long lines by default, like the reference editor
             editing = false
         }
         val scaler = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -393,6 +688,12 @@ class CodeEditorActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, dp(4), 0)
         }
+        val navigation = listOf(
+            "⌘" to "\u0000COMMAND", "⇥" to "\t", "⇧" to "\u0000SELECTLINE",
+            "‹" to "\u0000LEFT", "⌃" to "\u0000HOME", "›" to "\u0000RIGHT", "⌄" to "\u0000END",
+            "(" to "(", ")" to ")",
+        )
+        navigation.forEach { (label, action) -> row.addView(keyView(label, action)) }
         // label to inserted text; the arrow inserts a real tab
         val keys = listOf(
             "→" to "\t", "/" to "/", "+" to "+", "-" to "-", "*" to "*", "=" to "=", "<" to "<", ">" to ">",
@@ -419,7 +720,21 @@ class CodeEditorActivity : Activity() {
         setPadding(dp(6), 0, dp(6), 0)
         background = selectableBg()
         isClickable = true // never takes focus, so the keyboard stays up
-        setOnClickListener { insertText(insert) }
+        setOnClickListener {
+            when (insert) {
+                "\u0000COMMAND" -> openCommandPalette()
+                "\u0000SELECTLINE" -> {
+                    val p = editor.selectionEnd.coerceAtLeast(0)
+                    val start = editor.text.lastIndexOf('\n', (p - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+                    editor.setSelection(start, p)
+                }
+                "\u0000LEFT" -> editor.setSelection((editor.selectionStart - 1).coerceAtLeast(0))
+                "\u0000RIGHT" -> editor.setSelection((editor.selectionEnd + 1).coerceAtMost(editor.length()))
+                "\u0000HOME" -> editor.setSelection(editor.text.lastIndexOf('\n', (editor.selectionStart - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 })
+                "\u0000END" -> editor.setSelection(editor.text.indexOf('\n', editor.selectionEnd).let { if (it < 0) editor.length() else it })
+                else -> insertText(insert)
+            }
+        }
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
     }
 
@@ -433,16 +748,131 @@ class CodeEditorActivity : Activity() {
 
     // ------------------------------------------------------------------ menus
 
+    private fun openCommandPalette() {
+        if (!loaded) return
+        val c = Themes.cur
+        val dialog = Dialog(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply { setColor(c.dialog); cornerRadius = dp(16).toFloat() }
+        }
+        val query = EditText(this).apply {
+            hint = "Type command"
+            setSingleLine(true)
+            textSize = 17f
+            setTextColor(c.text)
+            setHintTextColor(c.hint)
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            background = GradientDrawable().apply { setColor(c.dialog); setStroke(dp(1), c.accent) }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        content.addView(query, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(items)
+        }
+        content.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val actions = listOf(
+            PaletteAction("Command palette", "Ctrl-Shift-P") { openCommandPalette() },
+            PaletteAction("Copy", "Ctrl-C") { copySelection(false) },
+            PaletteAction("Cut", "Ctrl-X", { editMode && editor.hasSelection() }) { editor.onTextContextMenuItem(android.R.id.cut) },
+            PaletteAction("Duplicate line", "Ctrl-D", { editMode }) { applyLineAction(6) },
+            PaletteAction("Find", "Ctrl-F") { openFind() },
+            PaletteAction("Go to line", "Ctrl-G") { showGoToLine() },
+            PaletteAction("New file", "Ctrl-N") { createTab() },
+            PaletteAction("Paste", "Ctrl-V", { editMode }) { editor.onTextContextMenuItem(android.R.id.paste) },
+            PaletteAction(if (editMode) "Read-only mode" else "Edit mode", "Ctrl-E") { setEditing(!editMode) },
+            PaletteAction("Redo", "Ctrl-Y", { redoStack.isNotEmpty() }) { redo() },
+            PaletteAction("Replace", "Ctrl-H") { openFind(); replaceRow.visibility = View.VISIBLE },
+            PaletteAction("Save", "Ctrl-S", { loaded && editor.text.toString() != savedText }) { saveFile() },
+            PaletteAction("Save as", "Ctrl-Shift-S") { saveAs() },
+            PaletteAction("Select all", "Ctrl-A") { editor.requestFocus(); editor.selectAll() },
+            PaletteAction("Syntax: ${syntaxLabel(language)}") { showSyntaxPicker() },
+            PaletteAction(if (softWrap) "Soft wrap: On" else "Soft wrap: Off") { setSoftWrap(!softWrap) },
+            PaletteAction("Undo", "Ctrl-Z", { undoStack.isNotEmpty() }) { undo() },
+            PaletteAction("Line actions") { showLineActions(editor) },
+            PaletteAction("Jump to ${if (jumpAtEnd) "start" else "end"}") { jump() },
+        )
+        fun render(filter: String) {
+            items.removeAllViews()
+            actions.filter { it.label.contains(filter, ignoreCase = true) }.forEach { action ->
+                val row = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), 0, dp(8), 0)
+                    background = selectableBg()
+                    isClickable = true
+                    isEnabled = action.enabled()
+                    alpha = if (isEnabled) 1f else 0.42f
+                    setOnClickListener {
+                        dialog.dismiss()
+                        action.run()
+                    }
+                }
+                val label = TextView(this).apply {
+                    text = action.label
+                    textSize = 16f
+                    setTextColor(c.text)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_manage, 0, 0, 0)
+                    compoundDrawablePadding = dp(12)
+                    compoundDrawables.firstOrNull()?.setTint(c.icon)
+                }
+                row.addView(label, LinearLayout.LayoutParams(0, dp(48), 1f))
+                if (action.shortcut.isNotEmpty()) row.addView(TextView(this).apply {
+                    text = action.shortcut
+                    textSize = 12f
+                    setTextColor(c.subtext)
+                    gravity = Gravity.CENTER_VERTICAL
+                })
+                items.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+            }
+        }
+        render("")
+        query.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, st: Int, before: Int, count: Int) = render(s?.toString().orEmpty())
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        dialog.setContentView(content)
+        dialog.setOnShowListener {
+            val w = dialog.window ?: return@setOnShowListener
+            w.setBackgroundDrawableResource(android.R.color.transparent)
+            w.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(460)), (resources.displayMetrics.heightPixels * 0.78f).toInt())
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            query.requestFocus()
+            query.post { getSystemService(InputMethodManager::class.java).showSoftInput(query, InputMethodManager.SHOW_IMPLICIT) }
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(460)), (resources.displayMetrics.heightPixels * 0.78f).toInt())
+    }
+
+    private fun copySelection(cut: Boolean) {
+        if (cut && !editMode) return
+        val start = editor.selectionStart.coerceAtLeast(0)
+        val end = editor.selectionEnd.coerceAtLeast(0)
+        if (start == end && cut) return
+        val text = if (start == end) editor.text.toString() else editor.text.substring(minOf(start, end), maxOf(start, end))
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("text", text))
+        if (cut && start != end) editor.text.delete(minOf(start, end), maxOf(start, end))
+    }
+
     private fun showFileMenu(anchor: View) {
         PopupMenu(this, anchor).apply {
-            menu.add(0, 1, 0, "Go to line…")
-            menu.add(0, 8, 0, "Find & replace")
-            menu.add(0, 2, 1, "Syntax: ${syntaxLabel(language)}")
-            menu.add(0, 3, 2, "Previous position")
-            menu.add(0, 4, 3, "Next position")
-            menu.add(0, 5, 4, "Soft wrap").apply { isCheckable = true; isChecked = softWrap }
-            menu.add(0, 6, 5, if (editMode) "Read-only mode" else "Edit mode")
-            menu.add(0, 7, 6, "Close")
+            menu.add(0, 9, 0, "Command palette")
+            menu.add(0, 1, 1, "Go to line…")
+            menu.add(0, 8, 2, "Find & replace")
+            menu.add(0, 2, 3, "Syntax: ${syntaxLabel(language)}")
+            menu.add(0, 3, 4, "Previous position")
+            menu.add(0, 4, 5, "Next position")
+            menu.add(0, 5, 6, "Soft wrap").apply { isCheckable = true; isChecked = softWrap }
+            menu.add(0, 6, 7, if (editMode) "Read-only mode" else "Edit mode")
+            menu.add(0, 7, 8, "Close tab")
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> showGoToLine()
@@ -452,7 +882,8 @@ class CodeEditorActivity : Activity() {
                     4 -> movePosition(1)
                     5 -> setSoftWrap(!softWrap)
                     6 -> setEditing(!editMode)
-                    7 -> requestClose()
+                    7 -> closeTab(activeTab)
+                    9 -> openCommandPalette()
                 }
                 true
             }
@@ -500,6 +931,7 @@ class CodeEditorActivity : Activity() {
 
     private fun setSoftWrap(enabled: Boolean) {
         softWrap = enabled
+        getSharedPreferences("editor", MODE_PRIVATE).edit().putBoolean("softWrap", enabled).apply()
         editor.setHorizontallyScrolling(!enabled)
         editor.refreshGutter()
         editor.requestLayout()
@@ -578,6 +1010,7 @@ class CodeEditorActivity : Activity() {
 
     private fun showMoreMenu(anchor: View) {
         PopupMenu(this, anchor).apply {
+            menu.add(0, 6, 0, "Command palette")
             menu.add(0, 1, 0, "Select all")
             menu.add(0, 2, 1, if (editor.hasSelection()) "Copy selection" else "Copy all")
             menu.add(0, 3, 2, "Find & replace")
@@ -587,6 +1020,7 @@ class CodeEditorActivity : Activity() {
             }
             setOnMenuItemClickListener {
                 when (it.itemId) {
+                    6 -> openCommandPalette()
                     1 -> {
                         editor.requestFocus()
                         editor.selectAll()
@@ -651,6 +1085,8 @@ class CodeEditorActivity : Activity() {
         editMode = on
         editor.editing = on
         editor.setShowSoftInputOnFocus(on)
+        editBtn.setImageResource(if (on) R.drawable.ic_player_unlock else R.drawable.ic_player_lock)
+        editBtn.contentDescription = if (on) "Switch to read-only mode" else "Edit file"
         editBtn.setColorFilter(if (on) Themes.cur.accent else Themes.cur.icon)
         if (::replaceRow.isInitialized) replaceRow.visibility = if (on) View.VISIBLE else View.GONE
         val imm = getSystemService(InputMethodManager::class.java)
@@ -935,11 +1371,14 @@ class CodeEditorActivity : Activity() {
     private fun updateDirty() {
         val dirty = loaded && (editor.length() != savedText.length || editor.text.toString() != savedText)
         saveBtn.alpha = if (dirty) 1f else 0.45f
+        activeTabLabel?.text = (if (dirty) "• " else "") + baseTitle
         if (dirty != lastDirty || nameView.text.isNullOrEmpty()) {
             lastDirty = dirty
             nameView.text = baseTitle + if (dirty) " •" else ""
         }
     }
+
+    private fun isDirty(): Boolean = loaded && (editor.length() != savedText.length || editor.text.toString() != savedText)
 
     private fun updateHistoryButtons() {
         undoBtn.isEnabled = undoStack.isNotEmpty()
@@ -1028,9 +1467,12 @@ class CodeEditorActivity : Activity() {
     // ------------------------------------------------------------------ load / save
 
     private fun loadFile() {
+        val generation = ++loadGeneration
+        val loadingFile = file
         io.execute {
-            val content = try { Vfs.openIn(file).use { it.readBytes().toString(Charsets.UTF_8) } } catch (_: Throwable) { null }
+            val content = try { Vfs.openIn(loadingFile).use { it.readBytes().toString(Charsets.UTF_8) } } catch (_: Throwable) { null }
             runOnUiThread {
+                if (generation != loadGeneration || isFinishing) return@runOnUiThread
                 if (content == null) {
                     Toast.makeText(this, "Can't read this text file", Toast.LENGTH_LONG).show()
                     finish()
@@ -1038,7 +1480,7 @@ class CodeEditorActivity : Activity() {
                     savedText = content
                     highlighting = true
                     editor.setText(content)
-                    editor.setSelection(0)
+                    editor.setSelection(tabs.getOrNull(activeTab)?.cursor?.coerceIn(0, editor.length()) ?: 0)
                     editor.refreshGutter()
                     highlight(editor.text)
                     highlighting = false
@@ -1050,6 +1492,7 @@ class CodeEditorActivity : Activity() {
                     updateHistoryButtons()
                     updatePos()
                     updateJumpIcon()
+                    renderTabs()
                     // no keyboard here: it only opens when the pencil icon is tapped
                 }
             }
@@ -1057,19 +1500,25 @@ class CodeEditorActivity : Activity() {
     }
 
     private fun saveFile() {
-        if (!loaded) return
+        if (!loaded || tabSwitchPending) return
         val content = editor.text.toString()
+        val savingFile = file
+        tabSwitchPending = true
         saveBtn.isEnabled = false
         io.execute {
             val ok = try {
-                Vfs.openOut(file).bufferedWriter(Charsets.UTF_8).use { it.write(content) }
+                Vfs.openOut(savingFile).bufferedWriter(Charsets.UTF_8).use { it.write(content) }
                 true
             } catch (_: Throwable) { false }
             runOnUiThread {
+                tabSwitchPending = false
                 saveBtn.isEnabled = true
                 if (ok) {
-                    savedText = content
-                    updateDirty()
+                    if (file.path == savingFile.path) {
+                        savedText = content
+                        updateDirty()
+                        renderTabs()
+                    }
                     Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
                 } else Toast.makeText(this, "Couldn't save file", Toast.LENGTH_LONG).show()
             }
@@ -1263,18 +1712,46 @@ class CodeEditorActivity : Activity() {
     // ------------------------------------------------------------------ closing
 
     private fun requestClose() {
-        if (loaded && (editor.length() != savedText.length || editor.text.toString() != savedText)) {
-            AlertDialog.Builder(this)
-                .setTitle("Discard changes?")
-                .setMessage("This file has unsaved changes.")
-                .setPositiveButton("Discard") { _, _ -> finish() }
-                .setNegativeButton("Keep editing", null)
-                .show()
-        } else finish()
+        if (tabSwitchPending) return
+        tabSwitchPending = true
+        autoSaveCurrent { ok ->
+            if (ok) {
+                persistTabs()
+                finish()
+            } else tabSwitchPending = false
+        }
     }
 
     override fun onBackPressed() {
         if (::findBar.isInitialized && findBar.visibility == View.VISIBLE) closeFind() else requestClose()
+    }
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        if (event.isCtrlPressed) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_P -> if (event.isShiftPressed) { openCommandPalette(); return true }
+                KeyEvent.KEYCODE_S -> { if (event.isShiftPressed) saveAs() else saveFile(); return true }
+                KeyEvent.KEYCODE_N -> { createTab(); return true }
+                KeyEvent.KEYCODE_Z -> { undo(); return true }
+                KeyEvent.KEYCODE_Y -> { redo(); return true }
+                KeyEvent.KEYCODE_F -> { openFind(); return true }
+                KeyEvent.KEYCODE_H -> { openFind(); replaceRow.visibility = View.VISIBLE; return true }
+                KeyEvent.KEYCODE_G -> { showGoToLine(); return true }
+                KeyEvent.KEYCODE_A -> { editor.selectAll(); return true }
+                KeyEvent.KEYCODE_E -> { setEditing(!editMode); return true }
+                KeyEvent.KEYCODE_D -> if (editMode) { applyLineAction(6); return true }
+                KeyEvent.KEYCODE_C -> { copySelection(false); return true }
+                KeyEvent.KEYCODE_X -> { copySelection(true); return true }
+                KeyEvent.KEYCODE_V -> if (editMode) { editor.onTextContextMenuItem(android.R.id.paste); return true }
+            }
+        }
+        return super.onKeyShortcut(keyCode, event)
+    }
+
+    override fun onStop() {
+        persistTabs()
+        if (loaded && isDirty() && !tabSwitchPending) autoSaveCurrent { persistTabs() }
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -1382,18 +1859,10 @@ private class CodeEditText(context: Context) : EditText(context) {
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.RIGHT
     }
-    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        strokeWidth = density * 1.3f
-        color = Themes.cur.hint
-    }
     private val bandPaint = Paint().apply { color = Themes.cur.dialog }
     private companion object {
         const val ID_LINE = 0x4C494E45
     }
-    private val arrowPath = Path()
 
     init {
         val callback = object : ActionMode.Callback {
@@ -1563,46 +2032,14 @@ private class CodeEditText(context: Context) : EditText(context) {
 
         numberPaint.textSize = textSize
         val numRight = compoundPaddingLeft - density * 10f
-        val arrowS = textSize * 0.22f
         for (row in first..last) {
             val start = l.getLineStart(row)
             val baseline = (l.getLineBaseline(row) + top).toFloat()
-            val cy = baseline - textSize * 0.28f
             val continuation = row > 0 && start > 0 && buf[start - 1] != '\n'
             if (!continuation) {
                 numberPaint.color = if (row in curA..curB) curNumColor else numColor
                 canvas.drawText((newlinesBefore(start) + 1).toString(), numRight, baseline, numberPaint)
-            } else {
-                drawArrow(canvas, numRight - arrowS - density * 2f, cy, arrowS, false)
-            }
-            if (row + 1 < l.lineCount) {
-                val next = l.getLineStart(row + 1)
-                if (next > 0 && buf[next - 1] != '\n') {
-                    drawArrow(canvas, width - paddingRight / 2f, cy, arrowS, true)
-                }
             }
         }
-    }
-
-    /** Small hooked arrow: [endOfRow] = wrap marker at the end of a row, otherwise at the start of the continuation. */
-    private fun drawArrow(c: Canvas, cx: Float, cy: Float, s: Float, endOfRow: Boolean) {
-        val h = s * 0.7f
-        arrowPath.reset()
-        if (endOfRow) {
-            arrowPath.moveTo(cx + s, cy - s)
-            arrowPath.lineTo(cx + s, cy)
-            arrowPath.lineTo(cx - s, cy)
-            arrowPath.moveTo(cx - s + h, cy - h)
-            arrowPath.lineTo(cx - s, cy)
-            arrowPath.lineTo(cx - s + h, cy + h)
-        } else {
-            arrowPath.moveTo(cx - s, cy - s)
-            arrowPath.lineTo(cx - s, cy)
-            arrowPath.lineTo(cx + s, cy)
-            arrowPath.moveTo(cx + s - h, cy - h)
-            arrowPath.lineTo(cx + s, cy)
-            arrowPath.lineTo(cx + s - h, cy + h)
-        }
-        c.drawPath(arrowPath, arrowPaint)
     }
 }
