@@ -359,16 +359,32 @@ class MainActivity : Activity() {
         panel.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         popup = PopupWindow(panel, minOf((resources.displayMetrics.widthPixels * 0.74f).toInt(), resources.displayMetrics.widthPixels - dp(16)), -1, true)
         val navBottom = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: dp(24)
-        panel.addView(TextView(this).apply {
-            text = "MINIMIZE"; textSize = 16f; setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER; setTextColor(Themes.cur.header)
-            setBackgroundColor(Themes.cur.accent); isClickable = true
-            setOnClickListener { popup.dismiss() }
-        }, LinearLayout.LayoutParams(-1, dp(64)).apply { setMargins(dp(16), 0, dp(16), dp(20) + navBottom) })
+        panel.addView(
+            minimizeButton { popup.dismiss() },
+            LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(16), 0, dp(16), dp(20) + navBottom) }
+        )
         popup.elevation = dp(12).toFloat()
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         popup.isOutsideTouchable = true
         popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, 0, 0)
+    }
+
+    /** Full-width, rounded, accent-coloured "MINIMIZE" button shared by the storage drawer and Settings. */
+    private fun minimizeButton(onClick: () -> Unit): TextView = TextView(this).apply {
+        text = "MINIMIZE"; textSize = 16f; setTypeface(null, Typeface.BOLD)
+        gravity = Gravity.CENTER; setTextColor(Themes.cur.header)
+        val radius = dp(16).toFloat()
+        val face = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Themes.cur.accent); cornerRadius = radius
+        }
+        val mask = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.BLACK); cornerRadius = radius
+        }
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x33000000), face, mask
+        )
+        isClickable = true
+        setOnClickListener { onClick() }
     }
 
     private fun showSettingsDialog() {
@@ -376,8 +392,9 @@ class MainActivity : Activity() {
             text = "Hide hidden files"; textSize = 16f; setTextColor(Themes.cur.text)
             isChecked = !showHidden; buttonTintList = android.content.res.ColorStateList.valueOf(Themes.cur.accent)
         }
+        lateinit var dialog: AlertDialog
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), dp(4))
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), dp(20))
             addView(TextView(this@MainActivity).apply {
                 text = "Theme"; textSize = 15f; setTextColor(Themes.cur.subtext); setPadding(0, dp(8), 0, dp(4))
             })
@@ -386,13 +403,19 @@ class MainActivity : Activity() {
                 setOnClickListener { showThemeDialog() }
             })
             addView(hidden, LinearLayout.LayoutParams(-1, dp(52)))
+            addView(
+                minimizeButton {
+                    showHidden = !hidden.isChecked
+                    getSharedPreferences("lsd", MODE_PRIVATE).edit().putBoolean("showHidden", showHidden).apply()
+                    if (panesReady) { this@MainActivity.left.load(); this@MainActivity.right.load() }
+                    dialog.dismiss()
+                },
+                LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(20) }
+            )
         }
-        AlertDialog.Builder(this).setTitle("Settings").setView(box)
-            .setPositiveButton("Done") { _, _ ->
-                showHidden = !hidden.isChecked
-                getSharedPreferences("lsd", MODE_PRIVATE).edit().putBoolean("showHidden", showHidden).apply()
-                if (panesReady) { left.load(); right.load() }
-            }.show().also { it.window?.setBackgroundDrawable(ColorDrawable(Themes.cur.dialog)) }
+        dialog = AlertDialog.Builder(this).setTitle("Settings").setView(box).create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Themes.cur.dialog))
     }
 
     private fun addLocalStorage() {

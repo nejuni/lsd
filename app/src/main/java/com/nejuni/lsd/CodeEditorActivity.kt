@@ -21,11 +21,12 @@ import android.text.InputType
 import android.text.Layout
 import android.text.Spannable
 import android.text.TextUtils
+import android.text.TextPaint
 import android.text.TextWatcher
 import android.text.style.BackgroundColorSpan
-import android.text.style.ForegroundColorSpan
+import android.text.style.CharacterStyle
+import android.text.style.UpdateAppearance
 import android.view.ScaleGestureDetector
-import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.ActionMode
 import android.view.Gravity
@@ -128,7 +129,7 @@ class CodeEditorActivity : Activity() {
     private var cacheRunnable: Runnable? = null
 
     private val highlightHandler = Handler(Looper.getMainLooper())
-    private val highlightTask = Runnable { highlight(editor.text) }
+    private val highlightTask = Runnable { if (loaded) highlight(editor.text) }
 
     private val language: String get() = languageOverride ?: if (tabs.getOrNull(activeTab)?.draft == true) "text" else languageFor(file)
     private val baseTitle: String get() = tabs.getOrNull(activeTab)?.let {
@@ -636,7 +637,10 @@ class CodeEditorActivity : Activity() {
         }
         root.requestApplyInsets()
 
-        scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateJumpIcon() }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            updateJumpIcon()
+            scheduleWindowHighlight()
+        }
         editor.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateJumpIcon() }
         editor.onCaretMoved = {
             updatePos()
@@ -668,15 +672,18 @@ class CodeEditorActivity : Activity() {
                 updatePos()
                 cacheRunnable?.let(cacheHandler::removeCallbacks)
                 val tabIndex = activeTab
-                val textSnapshot = s.toString()
                 val targetCache = tabs.getOrNull(tabIndex)?.bufferPath.orEmpty()
                 cacheRunnable = Runnable {
-                    if (loaded && tabIndex == activeTab && targetCache.isNotBlank()) io.execute {
-                        runCatching { File(targetCache).apply { parentFile?.mkdirs() }.writeText(textSnapshot, Charsets.UTF_8) }
-                        persistTabs()
+                    if (loaded && tabIndex == activeTab && targetCache.isNotBlank()) {
+                        // snapshot once per pause in typing, not once per keystroke (a 1 MB copy each time froze the UI)
+                        val textSnapshot = editor.text.toString()
+                        io.execute {
+                            runCatching { File(targetCache).apply { parentFile?.mkdirs() }.writeText(textSnapshot, Charsets.UTF_8) }
+                            persistTabs()
+                        }
                     }
                 }
-                cacheHandler.postDelayed(cacheRunnable!!, 350)
+                cacheHandler.postDelayed(cacheRunnable!!, 600)
             }
         })
 
@@ -1515,7 +1522,8 @@ class CodeEditorActivity : Activity() {
 
     private fun appendLoadedChunk(generation: Int, content: String, offset: Int) {
         if (generation != loadGeneration || isFinishing) { highlighting = false; return }
-        val end = minOf(offset + LOAD_CHUNK_CHARS, content.length)
+        // Appending to one enormous paragraph re-wraps it every time (quadratic), so such files go in at once.
+        val end = if (offset == 0 && hasHugeLine(content)) content.length else minOf(offset + LOAD_CHUNK_CHARS, content.length)
         if (offset == 0) editor.setText(content.substring(0, end))
         else editor.text?.append(content, offset, end)
         if (end < content.length) {
@@ -1601,22 +1609,80 @@ class CodeEditorActivity : Activity() {
             Pattern.compile("\\b(?:" + words.split(' ').joinToString("|") { Pattern.quote(it) } + ")\\b", flags)
         }
 
+    /** Offset added to every span position while a window of a big file is being highlighted. */
+    private var hlBase = 0
+
+    private fun hasHugeLine(text: String): Boolean {
+        var run = 0
+        for (c in text) {
+            if (c == '\n') run = 0 else if (++run > HUGE_LINE_CHARS) return true
+        }
+        return false
+    }
+
+    /** Big files: only the part of the text around the viewport is coloured; this re-runs while scrolling. */
+    private fun scheduleWindowHighlight() {
+        if (!loaded || !::editor.isInitialized || editor.length() <= FULL_HIGHLIGHT_CHARS) return
+        if (!highlightHandler.hasCallbacks(highlightTask)) highlightHandler.postDelayed(highlightTask, 80)
+    }
+
+    private fun clearSyntaxSpans(editable: Editable, keepFrom: Int, keepTo: Int) {
+        for (sp in editable.getSpans(0, editable.length, SyntaxSpan::class.java)) {
+            val st = editable.getSpanStart(sp)
+            val en = editable.getSpanEnd(sp)
+            // drop spans inside the window (they are redone) and spans far away from it (keeps the span count small)
+            if (en > keepFrom && st < keepTo) editable.removeSpan(sp)
+            else if (en < keepFrom - HIGHLIGHT_MARGIN || st > keepTo + HIGHLIGHT_MARGIN) editable.removeSpan(sp)
+        }
+    }
+
     private fun highlight(editable: Editable) {
+        val wasHighlighting = highlighting
         highlighting = true
+        hlBase = 0
         try {
-            for (s in editable.getSpans(0, editable.length, ForegroundColorSpan::class.java)) editable.removeSpan(s)
-            for (s in editable.getSpans(0, editable.length, StyleSpan::class.java)) editable.removeSpan(s)
-            if (editable.length > MAX_HIGHLIGHT_CHARS) return
-            val text = editable.toString()
-            when (language) {
-                "markdown" -> highlightMarkdown(editable, text)
-                "diff" -> highlightDiff(editable, text)
-                "lyrics" -> highlightLyrics(editable, text)
-                "text", "csv", "none" -> Unit
-                else -> highlightCode(editable, text)
+            val len = editable.length
+            val lang = language
+            if (lang == "text" || lang == "csv" || lang == "none") {
+                clearSyntaxSpans(editable, 0, len)
+                return
+            }
+            var from = 0
+            var to = len
+            if (len > FULL_HIGHLIGHT_CHARS) {
+                val layout = if (::scroll.isInitialized) editor.layout else null
+                if (layout != null && layout.lineCount > 0) {
+                    val top = (scroll.scrollY - editor.totalPaddingTop).coerceAtLeast(0)
+                    val bottom = top + scroll.height
+                    from = layout.getLineStart(layout.getLineForVertical(top))
+                    to = layout.getLineEnd(layout.getLineForVertical(bottom))
+                } else {
+                    to = minOf(len, HIGHLIGHT_MARGIN)
+                }
+                from = (from - HIGHLIGHT_MARGIN).coerceAtLeast(0)
+                to = (to + HIGHLIGHT_MARGIN).coerceAtMost(len)
+                while (from > 0 && editable[from - 1] != '\n') from--
+                while (to < len && editable[to] != '\n') to++
+            }
+            clearSyntaxSpans(editable, from, to)
+            if (to <= from) return
+            val chars = CharArray(to - from)
+            editable.getChars(from, to, chars, 0)
+            val text = String(chars)
+            hlBase = from
+            try {
+                when (lang) {
+                    "markdown" -> highlightMarkdown(editable, text)
+                    "diff" -> highlightDiff(editable, text)
+                    "lyrics" -> highlightLyrics(editable, text)
+                    else -> highlightCode(editable, text)
+                }
+            } catch (_: StackOverflowError) {
+                // a pathological regex run on odd input: leave this part uncoloured instead of crashing
             }
         } finally {
-            highlighting = false
+            hlBase = 0
+            highlighting = wasHighlighting
         }
     }
 
@@ -1640,14 +1706,24 @@ class CodeEditorActivity : Activity() {
         applyRegex(editable, text, "(?m)^#[^\\n]*", cComment)
     }
 
+    private var patternLang: String? = null
+    private var cachedSkip: Pattern? = null
+    private var cachedKeywords: Pattern? = null
+
     private fun highlightCode(editable: Editable, text: String) {
+        val lang = language
+        if (patternLang != lang) {
+            cachedSkip = skipPattern
+            cachedKeywords = keywordPattern
+            patternLang = lang
+        }
         val styled = ArrayList<Styled>(4)
         styled.add(Styled(prepared(functionPattern, text), cFunction, false))
         styled.add(Styled(prepared(numberPattern, text), cNumber, false))
-        keywordPattern?.let { styled.add(Styled(prepared(it, text), cKeyword, true)) } // after function: keywords win
+        cachedKeywords?.let { styled.add(Styled(prepared(it, text), cKeyword, true)) } // after function: keywords win
         styled.add(Styled(prepared(operatorPattern, text), cOperator, false))
 
-        val skip = skipPattern.matcher(text)
+        val skip = cachedSkip!!.matcher(text)
         var pos = 0
         while (skip.find()) {
             val s = skip.start()
@@ -1680,9 +1756,7 @@ class CodeEditorActivity : Activity() {
 
     private fun paint(editable: Editable, start: Int, end: Int, color: Int, bold: Boolean, italic: Boolean = false) {
         if (end <= start) return
-        editable.setSpan(ForegroundColorSpan(color), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (bold) editable.setSpan(StyleSpan(Typeface.BOLD), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (italic) editable.setSpan(StyleSpan(Typeface.ITALIC), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        editable.setSpan(SyntaxSpan(color, bold, italic), start + hlBase, end + hlBase, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun languageFor(file: File): String {
@@ -1806,7 +1880,9 @@ class CodeEditorActivity : Activity() {
         private const val MAX_MATCHES = 5000
         const val MAX_EDIT_BYTES = 1L * 1024 * 1024
         private const val LOAD_CHUNK_CHARS = 16 * 1024
-        private const val MAX_HIGHLIGHT_CHARS = 400_000
+        private const val FULL_HIGHLIGHT_CHARS = 60_000
+        private const val HIGHLIGHT_MARGIN = 20_000
+        private const val HUGE_LINE_CHARS = 20_000
         private val io = Executors.newSingleThreadExecutor()
         private val SHELL_FILENAMES = setOf(
             ".bash_history", ".bash_aliases", ".bash_functions", ".bash_logout", ".bash_profile", ".bashrc",
@@ -1835,13 +1911,13 @@ class CodeEditorActivity : Activity() {
         private const val BLOCK = "/\\*[\\s\\S]*?\\*/"
         private const val LUA_BLOCK = "--\\[\\[[\\s\\S]*?\\]\\]"
         private const val HTML_COMMENT = "<!--[\\s\\S]*?-->"
-        private const val DQ = "\"(?:\\\\.|[^\"\\\\\\n])*\""
-        private const val SQ = "'(?:\\\\.|[^'\\\\\\n])*'"
-        private const val SQL_SQ = "'(?:''|[^'])*'"
-        private const val SH_DQ = "\"(?:\\\\[\\s\\S]|[^\"\\\\])*\""
+        private const val DQ = "\"[^\"\\\\\\n]*(?:\\\\.[^\"\\\\\\n]*)*\""
+        private const val SQ = "'[^'\\\\\\n]*(?:\\\\.[^'\\\\\\n]*)*'"
+        private const val SQL_SQ = "'[^']*(?:''[^']*)*'"
+        private const val SH_DQ = "\"[^\"\\\\]*(?:\\\\[\\s\\S][^\"\\\\]*)*\""
         private const val SH_SQ = "'[^']*'"
         private const val SH_ESC = "\\\\[\\s\\S]"
-        private const val BACKTICK = "`(?:\\\\[\\s\\S]|[^`\\\\])*`"
+        private const val BACKTICK = "`[^`\\\\]*(?:\\\\[\\s\\S][^`\\\\]*)*`"
         private const val TRIPLE_DQ = "\"\"\"[\\s\\S]*?\"\"\""
         private const val TRIPLE_SQ = "'''[\\s\\S]*?'''"
 
@@ -2143,5 +2219,18 @@ private class CodeEditText(context: Context) : EditText(context) {
                 canvas.drawText((newlinesBefore(start) + 1).toString(), numRight, baseline, numberPaint)
             }
         }
+    }
+}
+
+/**
+ * One colour/bold/italic span. It only changes how text is drawn (UpdateAppearance), so adding thousands of them
+ * never forces the layout to re-wrap the text, unlike StyleSpan.
+ */
+private class SyntaxSpan(private val color: Int, private val bold: Boolean, private val italic: Boolean) :
+    CharacterStyle(), UpdateAppearance {
+    override fun updateDrawState(tp: TextPaint) {
+        tp.color = color
+        if (bold) tp.isFakeBoldText = true
+        if (italic) tp.textSkewX = -0.25f
     }
 }
