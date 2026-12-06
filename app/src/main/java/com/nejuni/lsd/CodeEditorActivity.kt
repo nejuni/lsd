@@ -1988,7 +1988,11 @@ private class CodeEditText(context: Context) : EditText(context) {
 
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
-        linesDirty = true
+        if (linesDirty || text == null) {
+            linesDirty = true
+            return
+        }
+        updateLineIndex(text, start, lengthBefore, lengthAfter)
     }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
@@ -2003,18 +2007,50 @@ private class CodeEditText(context: Context) : EditText(context) {
         if (!linesDirty) return
         val t = text
         val n = t.length
-        val buf = CharArray(n)
-        t.getChars(0, n, buf, 0)
         var arr = newlines
         var c = 0
         for (i in 0 until n) {
-            if (buf[i] == '\n') {
+            if (t[i] == '\n') {
                 if (c == arr.size) arr = arr.copyOf(arr.size * 2)
                 arr[c++] = i
             }
         }
         newlines = arr
         newlineCount = c
+        linesDirty = false
+    }
+
+    /** Update known newline offsets from EditText's change callback instead of rescanning the whole file. */
+    private fun updateLineIndex(t: CharSequence, start: Int, removed: Int, inserted: Int) {
+        val from = start.coerceIn(0, t.length)
+        val oldEnd = (start + removed).coerceAtLeast(start)
+        fun lowerBound(value: Int): Int {
+            var lo = 0
+            var hi = newlineCount
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (newlines[mid] < value) lo = mid + 1 else hi = mid
+            }
+            return lo
+        }
+        val first = lowerBound(from)
+        val after = lowerBound(oldEnd)
+        val insertedEnd = (from + inserted).coerceAtMost(t.length)
+        var added = 0
+        for (i in from until insertedEnd) if (t[i] == '\n') added++
+        val delta = inserted - removed
+        val newCount = first + added + (newlineCount - after)
+        if (newCount > newlines.size) {
+            var cap = newlines.size
+            while (cap < newCount) cap = maxOf(cap * 2, 16)
+            newlines = newlines.copyOf(cap)
+        }
+        System.arraycopy(newlines, after, newlines, first + added, newlineCount - after)
+        val tailEnd = newCount
+        for (i in first + added until tailEnd) newlines[i] += delta
+        var dst = first
+        for (i in from until insertedEnd) if (t[i] == '\n') newlines[dst++] = i
+        newlineCount = newCount
         linesDirty = false
     }
 

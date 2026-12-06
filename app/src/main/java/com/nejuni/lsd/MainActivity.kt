@@ -314,9 +314,14 @@ class MainActivity : Activity() {
         ?.toList()?.sorted() ?: emptyList()
 
     private fun showStorageDrawer(anchor: View) {
+        lateinit var popup: PopupWindow
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Themes.cur.dialog)
+            val r = dp(22).toFloat()
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Themes.cur.dialog)
+                cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+            }
         }
         fun row(label: String, icon: Int, action: () -> Unit) {
             val item = LinearLayout(this).apply {
@@ -327,7 +332,7 @@ class MainActivity : Activity() {
                     if (tv.resourceId != 0) getDrawable(tv.resourceId) else ColorDrawable(Color.TRANSPARENT)
                 }
                 isClickable = true
-                setOnClickListener { action() }
+                setOnClickListener { action(); popup.dismiss() }
             }
             item.addView(ImageView(this).apply {
                 setImageResource(icon); setColorFilter(Themes.cur.icon)
@@ -338,24 +343,32 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, -1, 1f))
             panel.addView(item, LinearLayout.LayoutParams(-1, dp(54)))
         }
+        val statusTop = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: dp(24)
         panel.addView(TextView(this).apply {
             text = "LSD"; textSize = 20f; setTypeface(null, Typeface.BOLD)
             setTextColor(Themes.cur.accent); gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), 0, dp(16), 0); setBackgroundColor(Themes.cur.header)
-        }, LinearLayout.LayoutParams(-1, dp(62)))
+            setPadding(dp(22), statusTop, dp(16), 0); setBackgroundColor(Themes.cur.header)
+        }, LinearLayout.LayoutParams(-1, statusTop + dp(62)))
         row("Internal storage", R.drawable.ic_folder) { active.navigate(File(rootPath)) }
         sdCards().forEach { (label, dir) -> row(label, R.drawable.ic_folder) { active.navigate(dir) } }
-        row("Termux storage", R.drawable.ic_folder) { openTermux() }
         row("Add local storage", R.drawable.ic_add) { addLocalStorage() }
         row("Text Editor", R.drawable.ic_file) {
             val start = File(cacheDir, "shared").apply { mkdirs() }
             CodeEditorActivity.openDraft(this, start.absolutePath)
         }
-        val popup = PopupWindow(panel, minOf(dp(320), resources.displayMetrics.widthPixels - dp(24)), -2, true)
+        panel.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        popup = PopupWindow(panel, minOf((resources.displayMetrics.widthPixels * 0.74f).toInt(), resources.displayMetrics.widthPixels - dp(16)), -1, true)
+        val navBottom = window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: dp(24)
+        panel.addView(TextView(this).apply {
+            text = "MINIMIZE"; textSize = 16f; setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER; setTextColor(Themes.cur.header)
+            setBackgroundColor(Themes.cur.accent); isClickable = true
+            setOnClickListener { popup.dismiss() }
+        }, LinearLayout.LayoutParams(-1, dp(64)).apply { setMargins(dp(16), 0, dp(16), dp(20) + navBottom) })
         popup.elevation = dp(12).toFloat()
-        popup.setBackgroundDrawable(ColorDrawable(Themes.cur.dialog))
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         popup.isOutsideTouchable = true
-        popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, dp(8), dp(80))
+        popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, 0, 0)
     }
 
     private fun showSettingsDialog() {
