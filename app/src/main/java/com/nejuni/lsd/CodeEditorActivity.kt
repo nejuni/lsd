@@ -1911,7 +1911,7 @@ private class CodeEditText(context: Context) : EditText(context) {
     var onCaretMoved: (() -> Unit)? = null
     var onLineActions: (() -> Unit)? = null
 
-    private var newlines = IntArray(256)
+    private lateinit var newlines: IntArray
     private var newlineCount = 0
     private var linesDirty = true
     private var gutterLeft = -1
@@ -1929,6 +1929,8 @@ private class CodeEditText(context: Context) : EditText(context) {
     }
 
     init {
+        // EditText may call onTextChanged from its own constructor, before this init block runs.
+        newlines = IntArray(256)
         val callback = object : ActionMode.Callback {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 trimMenu(menu)
@@ -1988,7 +1990,7 @@ private class CodeEditText(context: Context) : EditText(context) {
 
     override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
-        if (linesDirty || text == null) {
+        if (!::newlines.isInitialized || linesDirty || text == null) {
             linesDirty = true
             return
         }
