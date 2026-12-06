@@ -39,6 +39,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.PopupWindow
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -89,6 +90,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.apply(this)
         super.onCreate(savedInstanceState)
+        showHidden = getSharedPreferences("lsd", MODE_PRIVATE).getBoolean("showHidden", true)
         Vfs.init(this)
         window.setDecorFitsSystemWindows(false)
         window.isNavigationBarContrastEnforced = false
@@ -143,67 +145,23 @@ class MainActivity : Activity() {
 
         findViewById<View>(R.id.btnMenu).setOnClickListener { v ->
             if (!panesReady) return@setOnClickListener
-            PopupMenu(this, v).apply {
-                // places: reachable from either pane (the menu acts on the active pane)
-                var order = 0
-                menu.add(0, 10, order++, "Internal storage")
-                val cards = sdCards()
-                cards.forEachIndexed { index, card -> menu.add(0, 1000 + index, order++, card.first) }
-                menu.add(
-                    0, 20, order++,
-                    if (Vfs.isGranted()) "Termux private folder" else "Termux private folder (connect)"
-                )
-                menu.add(1, 1, order++, "Select all")
-                menu.add(1, 2, order++, if (showHidden) "Hide hidden files" else "Show hidden files")
-                menu.add(1, 3, order++, "Add local storage…")
-                val locations = loadStorageLocations().map(::File).filter { it.isDirectory }
-                locations.forEachIndexed { index, folder ->
-                    menu.add(2, 100 + index, order++, folder.name.ifEmpty { folder.path })
-                }
-                setOnMenuItemClickListener {
-                    when (it.itemId) {
-                        10 -> active.navigate(File(rootPath))
-                        20 -> openTermux()
-                        1 -> active.selectAll()
-                        2 -> {
-                            showHidden = !showHidden
-                            left.load()
-                            right.load()
-                        }
-                        3 -> addLocalStorage()
-                        in 100..999 -> {
-                            val paths = loadStorageLocations().map(::File).filter { it.isDirectory }
-                            val index = it.itemId - 100
-                            if (index in paths.indices) active.navigate(paths[index])
-                        }
-                        in 1000..1099 -> {
-                            val volumes = sdCards()
-                            val index = it.itemId - 1000
-                            if (index in volumes.indices) active.navigate(volumes[index].second)
-                        }
-                    }
-                    true
-                }
-                show()
-            }
+            showStorageDrawer(v)
         }
         findViewById<View>(R.id.btnMore).setOnClickListener { v ->
             if (!panesReady) return@setOnClickListener
             PopupMenu(this, v).apply {
                 menu.add(0, 1, 0, "Search")
-                menu.add(0, 2, 1, "Select all")
-                menu.add(0, 3, 2, "Sort")
-                menu.add(0, 4, 3, if (isHome(active)) "Remove home" else "Set as Home")
-                menu.add(0, 5, 4, "Shared files")
-                menu.add(0, 6, 5, "Themes")
+                menu.add(0, 3, 1, "Sort")
+                menu.add(0, 4, 2, if (isHome(active)) "Remove home" else "Set as Home")
+                menu.add(0, 5, 3, "Shared files")
+                menu.add(0, 6, 4, "Settings")
                 setOnMenuItemClickListener {
                     when (it.itemId) {
                         1 -> showSearchDialog()
-                        2 -> active.selectAll()
                         3 -> showSortDialog()
                         4 -> toggleHome()
                         5 -> showSharedFolder()
-                        6 -> showThemeDialog()
+                        6 -> showSettingsDialog()
                     }
                     true
                 }
@@ -354,6 +312,75 @@ class MainActivity : Activity() {
     private fun loadStorageLocations(): List<String> = getSharedPreferences("lsd", MODE_PRIVATE)
         .getStringSet("storageLocations", emptySet())
         ?.toList()?.sorted() ?: emptyList()
+
+    private fun showStorageDrawer(anchor: View) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Themes.cur.dialog)
+        }
+        fun row(label: String, icon: Int, action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(18), 0, dp(18), 0)
+                background = android.util.TypedValue().let { tv ->
+                    theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+                    if (tv.resourceId != 0) getDrawable(tv.resourceId) else ColorDrawable(Color.TRANSPARENT)
+                }
+                isClickable = true
+                setOnClickListener { action() }
+            }
+            item.addView(ImageView(this).apply {
+                setImageResource(icon); setColorFilter(Themes.cur.icon)
+            }, LinearLayout.LayoutParams(dp(28), dp(28)))
+            item.addView(TextView(this).apply {
+                text = label; textSize = 16f; setTextColor(Themes.cur.text); gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(18), 0, 0, 0)
+            }, LinearLayout.LayoutParams(0, -1, 1f))
+            panel.addView(item, LinearLayout.LayoutParams(-1, dp(54)))
+        }
+        panel.addView(TextView(this).apply {
+            text = "LSD"; textSize = 20f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Themes.cur.accent); gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22), 0, dp(16), 0); setBackgroundColor(Themes.cur.header)
+        }, LinearLayout.LayoutParams(-1, dp(62)))
+        row("Internal storage", R.drawable.ic_folder) { active.navigate(File(rootPath)) }
+        sdCards().forEach { (label, dir) -> row(label, R.drawable.ic_folder) { active.navigate(dir) } }
+        row("Termux storage", R.drawable.ic_folder) { openTermux() }
+        row("Add local storage", R.drawable.ic_add) { addLocalStorage() }
+        row("Text Editor", R.drawable.ic_file) {
+            val start = File(cacheDir, "shared").apply { mkdirs() }
+            CodeEditorActivity.openDraft(this, start.absolutePath)
+        }
+        val popup = PopupWindow(panel, minOf(dp(320), resources.displayMetrics.widthPixels - dp(24)), -2, true)
+        popup.elevation = dp(12).toFloat()
+        popup.setBackgroundDrawable(ColorDrawable(Themes.cur.dialog))
+        popup.isOutsideTouchable = true
+        popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, dp(8), dp(80))
+    }
+
+    private fun showSettingsDialog() {
+        val hidden = CheckBox(this).apply {
+            text = "Hide hidden files"; textSize = 16f; setTextColor(Themes.cur.text)
+            isChecked = !showHidden; buttonTintList = android.content.res.ColorStateList.valueOf(Themes.cur.accent)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), dp(4))
+            addView(TextView(this@MainActivity).apply {
+                text = "Theme"; textSize = 15f; setTextColor(Themes.cur.subtext); setPadding(0, dp(8), 0, dp(4))
+            })
+            addView(Button(this@MainActivity).apply {
+                text = Themes.cur.name; setTextColor(Themes.cur.text)
+                setOnClickListener { showThemeDialog() }
+            })
+            addView(hidden, LinearLayout.LayoutParams(-1, dp(52)))
+        }
+        AlertDialog.Builder(this).setTitle("Settings").setView(box)
+            .setPositiveButton("Done") { _, _ ->
+                showHidden = !hidden.isChecked
+                getSharedPreferences("lsd", MODE_PRIVATE).edit().putBoolean("showHidden", showHidden).apply()
+                if (panesReady) { left.load(); right.load() }
+            }.show().also { it.window?.setBackgroundDrawable(ColorDrawable(Themes.cur.dialog)) }
+    }
 
     private fun addLocalStorage() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -1630,6 +1657,14 @@ class MainActivity : Activity() {
             return
         }
         if (CodeEditorActivity.supports(f)) {
+            if (CodeEditorActivity.isGenericTextCandidate(f)) {
+                if (f.length() > CodeEditorActivity.MAX_EDIT_BYTES) { openWithSystem(f); return }
+                AlertDialog.Builder(this).setTitle(f.name).setMessage("Open this file in the text editor with Shell highlighting?")
+                    .setPositiveButton("Open in Text Editor") { _, _ ->
+                        startActivity(Intent(this, CodeEditorActivity::class.java).putExtra("path", f.path).putExtra("syntax", "shell"))
+                    }.setNegativeButton("Cancel", null).show()
+                return
+            }
             startActivity(Intent(this, CodeEditorActivity::class.java).putExtra("path", f.path))
             return
         }

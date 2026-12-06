@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -51,6 +52,7 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.regex.Matcher
@@ -69,6 +71,7 @@ class CodeEditorActivity : Activity() {
         var cursor: Int = 0,
         var draft: Boolean = false,
         var originDir: String = "",
+        var bufferPath: String = "",
     )
     private val tabs = ArrayList<EditorTab>()
     private var activeTab = 0
@@ -121,13 +124,15 @@ class CodeEditorActivity : Activity() {
     private var pendingRemoved: String? = null
     private var historyBusy = false
     private var lastEditTime = 0L
+    private val cacheHandler = Handler(Looper.getMainLooper())
+    private var cacheRunnable: Runnable? = null
 
     private val highlightHandler = Handler(Looper.getMainLooper())
     private val highlightTask = Runnable { highlight(editor.text) }
 
     private val language: String get() = languageOverride ?: if (tabs.getOrNull(activeTab)?.draft == true) "text" else languageFor(file)
     private val baseTitle: String get() = tabs.getOrNull(activeTab)?.let {
-        if (it.draft) it.title else it.title + if (hasNoExtension(it.title)) " (.sh)" else ""
+        if (it.draft || !hasNoExtension(it.title)) it.title else it.title + " (.sh)"
     } ?: file.name
 
     private val cComment by lazy { Themes.cur.com }
@@ -176,10 +181,10 @@ class CodeEditorActivity : Activity() {
         }
         restoreTabs(path)
         file = Vfs.file(tabs[activeTab].path)
-        languageOverride = getSharedPreferences("editor", MODE_PRIVATE).getString("syntax:${file.absolutePath}", null)
+        languageOverride = intent.getStringExtra("syntax") ?: getSharedPreferences("editor", MODE_PRIVATE).getString("syntax:${file.absolutePath}", null)
         softWrap = getSharedPreferences("editor", MODE_PRIVATE).getBoolean("softWrap", true)
         if (!file.isFile || file.length() > MAX_EDIT_BYTES) {
-            Toast.makeText(this, "File is missing or larger than 2 MB", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "File is missing or larger than 1 MB", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -189,7 +194,7 @@ class CodeEditorActivity : Activity() {
 
     private fun restoreTabs(incomingPath: String) {
         val prefs = getSharedPreferences("editor_session", MODE_PRIVATE)
-        val draftRoot = File(filesDir, "editor-tabs").absolutePath.trimEnd('/') + "/"
+        val draftRoot = File(cacheDir, "shared").absolutePath.trimEnd('/') + "/"
         val stored = prefs.getString("tabs", null)
         if (stored != null) try {
             val array = JSONArray(stored)
@@ -200,7 +205,8 @@ class CodeEditorActivity : Activity() {
                 val draft = item.optBoolean("draft")
                 if (draft && (!path.startsWith(draftRoot) || !File(path).isFile)) continue
                 if (!draft && !runCatching { Vfs.file(path).isFile }.getOrDefault(false)) continue
-                tabs.add(EditorTab(path, item.optString("title", File(path).name), item.optInt("cursor", 0), draft, item.optString("originDir")))
+                val buffer = item.optString("bufferPath").ifBlank { if (draft) path else cachePathFor(path) }
+                tabs.add(EditorTab(path, item.optString("title", File(path).name), item.optInt("cursor", 0), draft, item.optString("originDir"), buffer))
             }
         } catch (_: Throwable) {
             tabs.clear()
@@ -209,12 +215,13 @@ class CodeEditorActivity : Activity() {
         if (existing >= 0) activeTab = existing
         else {
             val incoming = Vfs.file(incomingPath)
-            tabs.add(0, EditorTab(incomingPath, incoming.name, 0, false, incoming.parent ?: ""))
+            val draft = intent.getBooleanExtra("draft", false)
+            tabs.add(0, EditorTab(incomingPath, if (draft) "Untitled" else incoming.name, 0, draft, intent.getStringExtra("originDir") ?: incoming.parent.orEmpty(), if (draft) incomingPath else cachePathFor(incomingPath)))
             activeTab = 0
         }
         if (tabs.isEmpty()) {
             val incoming = Vfs.file(incomingPath)
-            tabs.add(EditorTab(incomingPath, incoming.name, 0, false, incoming.parent ?: ""))
+            tabs.add(EditorTab(incomingPath, incoming.name, 0, false, incoming.parent ?: "", cachePathFor(incomingPath)))
             activeTab = 0
         }
         persistTabs()
@@ -224,7 +231,7 @@ class CodeEditorActivity : Activity() {
         val array = JSONArray()
         tabs.forEach { tab ->
             array.put(JSONObject().put("path", tab.path).put("title", tab.title).put("cursor", tab.cursor)
-                .put("draft", tab.draft).put("originDir", tab.originDir))
+                .put("draft", tab.draft).put("originDir", tab.originDir).put("bufferPath", tab.bufferPath))
         }
         getSharedPreferences("editor_session", MODE_PRIVATE).edit()
             .putString("tabs", array.toString()).putInt("active", activeTab).apply()
@@ -294,10 +301,10 @@ class CodeEditorActivity : Activity() {
             if (!ok) { tabSwitchPending = false; return@autoSaveCurrent }
             val dir = tabs.getOrNull(activeTab)?.let { if (it.draft) it.originDir else file.parent }.orEmpty()
             val number = (tabs.mapNotNull { Regex("^Untitled-(\\d+)$").matchEntire(it.title)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 0) + 1
-            val draft = File(File(filesDir, "editor-tabs").apply { mkdirs() }, "draft-${System.currentTimeMillis()}-$number.txt")
+            val draft = File(File(cacheDir, "shared").apply { mkdirs() }, "Untitled-$number-${System.currentTimeMillis()}.txt")
             try {
                 draft.writeText("")
-                tabs.add(EditorTab(draft.absolutePath, "Untitled-$number", 0, true, dir))
+                tabs.add(EditorTab(draft.absolutePath, "Untitled-$number", 0, true, dir, draft.absolutePath))
                 activateTab(tabs.lastIndex)
             } catch (_: Throwable) {
                 tabSwitchPending = false
@@ -353,22 +360,19 @@ class CodeEditorActivity : Activity() {
 
     private fun autoSaveCurrent(done: (Boolean) -> Unit) {
         if (!loaded) { done(true); return }
+        cacheRunnable?.let(cacheHandler::removeCallbacks)
+        cacheRunnable = null
         val content = editor.text.toString()
-        if (content == savedText) { done(true); return }
-        val savingFile = file
+        val savingPath = tabs[activeTab].bufferPath.ifBlank { cachePathFor(tabs[activeTab].path) }
+        tabs[activeTab].bufferPath = savingPath
         io.execute {
             val ok = try {
-                Vfs.openOut(savingFile).bufferedWriter(Charsets.UTF_8).use { it.write(content) }
+                File(savingPath).apply { parentFile?.mkdirs() }.writeText(content, Charsets.UTF_8)
                 true
             } catch (_: Throwable) { false }
             runOnUiThread {
-                if (ok && file.path == savingFile.path) {
-                    savedText = content
-                    updateDirty()
-                    renderTabs()
-                } else if (!ok) {
-                    Toast.makeText(this, "Couldn't auto-save ${savingFile.name}; tab kept open", Toast.LENGTH_LONG).show()
-                }
+                if (!ok) Toast.makeText(this, "Couldn't cache editor changes", Toast.LENGTH_LONG).show()
+                persistTabs(); updateDirty(); renderTabs()
                 done(ok)
             }
         }
@@ -378,6 +382,7 @@ class CodeEditorActivity : Activity() {
         if (index !in tabs.indices || tabSwitchPending) return
         if (index != activeTab) {
             val removed = tabs.removeAt(index)
+            File(removed.bufferPath).delete()
             if (removed.draft) File(removed.path).delete()
             if (index < activeTab) activeTab--
             persistTabs(); renderTabs()
@@ -388,6 +393,7 @@ class CodeEditorActivity : Activity() {
             if (!ok) { tabSwitchPending = false; return@autoSaveCurrent }
             tabs[index].cursor = editor.selectionEnd.coerceAtLeast(0)
             val removed = tabs.removeAt(index)
+            File(removed.bufferPath).delete()
             if (removed.draft) File(removed.path).delete()
             if (tabs.isEmpty()) {
                 activeTab = 0
@@ -433,6 +439,8 @@ class CodeEditorActivity : Activity() {
                             tab.path = target.path; tab.title = target.name; tab.draft = false
                             tab.originDir = target.parent ?: tab.originDir
                             file = target; savedText = content
+                            tab.bufferPath = cachePathFor(target.path)
+                            runCatching { File(tab.bufferPath).apply { parentFile?.mkdirs() }.writeText(content, Charsets.UTF_8) }
                             val syntaxPrefs = getSharedPreferences("editor", MODE_PRIVATE).edit()
                             if (languageOverride == null) syntaxPrefs.remove("syntax:${target.absolutePath}")
                             else syntaxPrefs.putString("syntax:${target.absolutePath}", languageOverride)
@@ -469,6 +477,7 @@ class CodeEditorActivity : Activity() {
             setBackgroundColor(Themes.cur.header)
         }
         val menuBtn = iconButton(R.drawable.ic_menu, "Menu") { showFileMenu(it) }
+        val minimizeBtn = iconButton(R.drawable.ic_minimize, "Minimize editor") { requestClose() }
         undoBtn = iconButton(R.drawable.ic_undo, "Undo") { undo() }
         redoBtn = iconButton(R.drawable.ic_redo, "Redo") { redo() }
         saveBtn = iconButton(R.drawable.ic_save, "Save") { saveFile() }
@@ -476,6 +485,7 @@ class CodeEditorActivity : Activity() {
         jumpBtn = iconButton(R.drawable.ic_jump_end, "Go to end of file") { jump() }
         val moreBtn = iconButton(R.drawable.ic_more, "More") { showMoreMenu(it) }
         toolbar.addView(menuBtn)
+        toolbar.addView(minimizeBtn)
         toolbar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         toolbar.addView(undoBtn)
         toolbar.addView(redoBtn)
@@ -656,6 +666,17 @@ class CodeEditorActivity : Activity() {
                 updateDirty()
                 updateHistoryButtons()
                 updatePos()
+                cacheRunnable?.let(cacheHandler::removeCallbacks)
+                val tabIndex = activeTab
+                val textSnapshot = s.toString()
+                val targetCache = tabs.getOrNull(tabIndex)?.bufferPath.orEmpty()
+                cacheRunnable = Runnable {
+                    if (loaded && tabIndex == activeTab && targetCache.isNotBlank()) io.execute {
+                        runCatching { File(targetCache).apply { parentFile?.mkdirs() }.writeText(textSnapshot, Charsets.UTF_8) }
+                        persistTabs()
+                    }
+                }
+                cacheHandler.postDelayed(cacheRunnable!!, 350)
             }
         })
 
@@ -818,9 +839,8 @@ class CodeEditorActivity : Activity() {
                     textSize = 16f
                     setTextColor(c.text)
                     gravity = Gravity.CENTER_VERTICAL
-                    setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_manage, 0, 0, 0)
-                    compoundDrawablePadding = dp(12)
-                    compoundDrawables.firstOrNull()?.setTint(c.icon)
+                    text = "⌘   ${action.label}"
+                    setTextColor(c.text)
                 }
                 row.addView(label, LinearLayout.LayoutParams(0, dp(48), 1f))
                 if (action.shortcut.isNotEmpty()) row.addView(TextView(this).apply {
@@ -1469,38 +1489,58 @@ class CodeEditorActivity : Activity() {
     private fun loadFile() {
         val generation = ++loadGeneration
         val loadingFile = file
+        val loadingTab = tabs[activeTab]
+        val cacheFile = File(loadingTab.bufferPath.ifBlank { cachePathFor(loadingTab.path) })
+        loadingTab.bufferPath = cacheFile.absolutePath
         io.execute {
-            val content = try { Vfs.openIn(loadingFile).use { it.readBytes().toString(Charsets.UTF_8) } } catch (_: Throwable) { null }
+            val result = try {
+                val source = Vfs.openIn(loadingFile).use { it.readBytes().toString(Charsets.UTF_8) }
+                val working = if (cacheFile.isFile) cacheFile.readText(Charsets.UTF_8) else source
+                Pair(source, working)
+            } catch (_: Throwable) { null }
             runOnUiThread {
                 if (generation != loadGeneration || isFinishing) return@runOnUiThread
-                if (content == null) {
+                if (result == null) {
                     Toast.makeText(this, "Can't read this text file", Toast.LENGTH_LONG).show()
                     finish()
                 } else {
-                    savedText = content
+                    savedText = result.first
                     highlighting = true
-                    editor.setText(content)
-                    editor.setSelection(tabs.getOrNull(activeTab)?.cursor?.coerceIn(0, editor.length()) ?: 0)
-                    editor.refreshGutter()
-                    highlight(editor.text)
-                    highlighting = false
-                    undoStack.clear()
-                    redoStack.clear()
-                    loaded = true
-                    lastDirty = false
-                    updateDirty()
-                    updateHistoryButtons()
-                    updatePos()
-                    updateJumpIcon()
-                    renderTabs()
-                    // no keyboard here: it only opens when the pencil icon is tapped
+                    editor.setText("")
+                    appendLoadedChunk(generation, result.second, 0)
                 }
             }
         }
     }
 
+    private fun appendLoadedChunk(generation: Int, content: String, offset: Int) {
+        if (generation != loadGeneration || isFinishing) { highlighting = false; return }
+        val end = minOf(offset + LOAD_CHUNK_CHARS, content.length)
+        if (offset == 0) editor.setText(content.substring(0, end))
+        else editor.text?.append(content, offset, end)
+        if (end < content.length) {
+            editor.postDelayed({ appendLoadedChunk(generation, content, end) }, 1L)
+            return
+        }
+        editor.setSelection(tabs.getOrNull(activeTab)?.cursor?.coerceIn(0, editor.length()) ?: 0)
+        editor.refreshGutter()
+        highlight(editor.text)
+        highlighting = false
+        undoStack.clear()
+        redoStack.clear()
+        loaded = true
+        lastDirty = false
+        updateDirty()
+        updateHistoryButtons()
+        updatePos()
+        updateJumpIcon()
+        renderTabs()
+        // no keyboard here: it only opens when the pencil icon is tapped
+    }
+
     private fun saveFile() {
         if (!loaded || tabSwitchPending) return
+        if (tabs[activeTab].draft) { saveAs(); return }
         val content = editor.text.toString()
         val savingFile = file
         tabSwitchPending = true
@@ -1516,6 +1556,8 @@ class CodeEditorActivity : Activity() {
                 if (ok) {
                     if (file.path == savingFile.path) {
                         savedText = content
+                        val cache = File(tabs[activeTab].bufferPath)
+                        runCatching { cache.parentFile?.mkdirs(); cache.writeText(content, Charsets.UTF_8) }
                         updateDirty()
                         renderTabs()
                     }
@@ -1679,7 +1721,8 @@ class CodeEditorActivity : Activity() {
             "prop" -> "prop"
             "tf", "tfvars" -> "hcl"
             "dockerfile" -> "shell"
-            "conf", "config", "cfg", "ini", "properties", "prop", "service", "socket", "timer", "target", "mount", "automount", "path", "slice", "scope", "desktop", "directory", "gitconfig", "gitmodules", "editorconfig", "npmrc", "yarnrc", "curlrc" -> "ini"
+            "conf" -> "shell"
+            "config", "cfg", "ini", "properties", "prop", "service", "socket", "timer", "target", "mount", "automount", "path", "slice", "scope", "desktop", "directory", "gitconfig", "gitmodules", "editorconfig", "npmrc", "yarnrc", "curlrc" -> "ini"
             "dart" -> "dart"
             "swift" -> "swift"
             "groovy", "gvy", "gy", "gradle" -> "groovy"
@@ -1761,7 +1804,8 @@ class CodeEditorActivity : Activity() {
 
     companion object {
         private const val MAX_MATCHES = 5000
-        private const val MAX_EDIT_BYTES = 2L * 1024 * 1024
+        const val MAX_EDIT_BYTES = 1L * 1024 * 1024
+        private const val LOAD_CHUNK_CHARS = 16 * 1024
         private const val MAX_HIGHLIGHT_CHARS = 400_000
         private val io = Executors.newSingleThreadExecutor()
         private val SHELL_FILENAMES = setOf(
@@ -1807,12 +1851,7 @@ class CodeEditorActivity : Activity() {
 
         private fun hasNoExtension(name: String): Boolean = name.lastIndexOf('.') < 0
 
-        fun supports(file: File): Boolean {
-            if (!file.isFile) return false
-            val name = file.name.lowercase(Locale.ROOT)
-            if (name in SHELL_FILENAMES || name in TEXT_FILENAMES) return true
-            if (hasNoExtension(file.name)) return true
-            return file.extension.lowercase(Locale.ROOT) in setOf(
+        private val KNOWN_EXTENSIONS = setOf(
                 "txt", "text", "log", "md", "markdown", "mdown", "mkd", "rst", "adoc", "asciidoc", "org", "lrc", "lyrics",
                 "sh", "bash", "zsh", "ksh", "fish", "csh", "tcsh", "ash", "bats", "command",
                 "py", "pyw", "pyi", "ipynb", "js", "jsx", "mjs", "cjs", "ts", "tsx", "java", "kt", "kts",
@@ -1833,7 +1872,32 @@ class CodeEditorActivity : Activity() {
                 "feature", "robot", "rbt", "sol", "vy", "cob", "cbl", "adb", "ads", "f", "f90", "for", "pas",
                 "pp", "d", "di", "elm", "purs", "idr", "lean", "v", "sv", "vh", "vhd", "vhdl", "psl",
             )
+
+        fun isGenericTextCandidate(file: File): Boolean {
+            if (!file.isFile) return false
+            val name = file.name.lowercase(Locale.ROOT)
+            if (name in SHELL_FILENAMES || name in TEXT_FILENAMES) return false
+            return hasNoExtension(file.name) || file.extension.lowercase(Locale.ROOT) !in KNOWN_EXTENSIONS
         }
+
+        fun supports(file: File): Boolean {
+            if (!file.isFile || file.length() > MAX_EDIT_BYTES) return false
+            return true
+        }
+
+        fun openDraft(context: Context, originDir: String) {
+            val root = File(context.cacheDir, "shared").apply { mkdirs() }
+            val draft = File(root, "Untitled-${System.currentTimeMillis()}.txt")
+            draft.createNewFile()
+            context.startActivity(Intent(context, CodeEditorActivity::class.java)
+                .putExtra("path", draft.absolutePath).putExtra("draft", true).putExtra("originDir", originDir))
+        }
+    }
+
+    private fun cachePathFor(path: String): String {
+        val key = MessageDigest.getInstance("SHA-256").digest(path.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return File(File(cacheDir, "shared"), "file-$key.txt").absolutePath
     }
 }
 
