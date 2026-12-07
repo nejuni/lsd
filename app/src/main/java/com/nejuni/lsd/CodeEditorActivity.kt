@@ -8,7 +8,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -271,10 +270,10 @@ class CodeEditorActivity : Activity() {
                 contentDescription = "Close ${tab.title}"
                 setOnClickListener { closeTab(index) }
             }
-            val line = View(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+            val line = View(this).apply { setBackgroundColor(if (isActive) Themes.cur.accent else Themes.cur.header) }
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                if (isActive) background = Glass.chip(14f, resources.displayMetrics.density, active = true)
+                setBackgroundColor(if (isActive) Themes.cur.panel else Themes.cur.header)
                 addView(LinearLayout(this@CodeEditorActivity).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     addView(label, LinearLayout.LayoutParams(dp(118), dp(40)))
@@ -282,7 +281,7 @@ class CodeEditorActivity : Activity() {
                 })
                 addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2)))
             }
-            tabsRow.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+            tabsRow.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)))
         }
         val add = TextView(this).apply {
             text = "+"
@@ -468,17 +467,15 @@ class CodeEditorActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // liquid-glass backdrop; it also shows behind the status / navigation bars
-            background = Glass.backdrop()
+            // shows behind the status / navigation bars, so it uses the toolbar colour
+            setBackgroundColor(Themes.cur.header)
         }
-        val gd = resources.displayMetrics.density
 
         // ---- top toolbar: menu | undo redo save edit jump more ----
         val toolbar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), 0, dp(4), 0)
-            background = Glass.panel(26f, gd, strength = 1.4f, tint = Themes.cur.header)
-            clipToOutline = true
+            setBackgroundColor(Themes.cur.header)
         }
         val menuBtn = iconButton(R.drawable.ic_menu, "Menu") { showFileMenu(it) }
         val minimizeBtn = iconButton(R.drawable.ic_minimize, "Minimize editor") { requestClose() }
@@ -498,15 +495,16 @@ class CodeEditorActivity : Activity() {
         toolbar.addView(newTabBtn)
         toolbar.addView(editBtn)
         toolbar.addView(moreBtn)
-        root.addView(toolbar, LinearLayout.LayoutParams(match, dp(52)).apply { setMargins(dp(8), dp(6), dp(8), dp(2)) })
+        root.addView(toolbar, LinearLayout.LayoutParams(match, dp(52)))
 
         val tabsScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(Themes.cur.header)
         }
         tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
         tabsScroll.addView(tabsRow, FrameLayout.LayoutParams(wrap, dp(42)))
-        root.addView(tabsScroll, LinearLayout.LayoutParams(match, dp(42)).apply { setMargins(dp(8), 0, dp(8), 0) })
+        root.addView(tabsScroll, LinearLayout.LayoutParams(match, dp(42)))
         renderTabs()
 
         // ---- info row: file name | line:col  UTF-8 ----
@@ -531,17 +529,19 @@ class CodeEditorActivity : Activity() {
         info.addView(nameView, LinearLayout.LayoutParams(0, wrap, 1f))
         info.addView(posView, LinearLayout.LayoutParams(wrap, wrap))
         // File names live in the tab strip; keep the editor viewport close to the reference layout.
-        root.addView(View(this), LinearLayout.LayoutParams(match, dp(4)))
+        root.addView(
+            View(this).apply { setBackgroundColor(Themes.cur.selected) },
+            LinearLayout.LayoutParams(match, 1)
+        )
 
         // ---- find & replace bar (hidden until opened from the menu) ----
         findBar = buildFindBar().also { it.visibility = View.GONE }
-        root.addView(findBar, LinearLayout.LayoutParams(match, wrap).apply { setMargins(dp(8), 0, dp(8), dp(4)) })
+        root.addView(findBar, LinearLayout.LayoutParams(match, wrap))
 
         // ---- editor ----
         scroll = ScrollView(this).apply {
             isFillViewport = true
-            background = Glass.panel(22f, gd, strength = 1.5f, tint = Themes.cur.panel)
-            clipToOutline = true
+            setBackgroundColor(Themes.cur.panel)
             isVerticalScrollBarEnabled = true
             isScrollbarFadingEnabled = true
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -561,7 +561,7 @@ class CodeEditorActivity : Activity() {
             highlightColor = (Themes.cur.accent and 0xFFFFFF) or 0x55000000
             setTextColor(Themes.cur.text)
             setHintTextColor(Themes.cur.hint)
-            setBackgroundColor(Color.TRANSPARENT)
+            setBackgroundColor(Themes.cur.panel)
             setPadding(dp(8), dp(8), dp(20), dp(24))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -617,11 +617,11 @@ class CodeEditorActivity : Activity() {
         editor.onLineActions = { showLineActions(editor) }
         editor.refreshGutter()
         scroll.addView(editor, FrameLayout.LayoutParams(match, wrap))
-        root.addView(scroll, LinearLayout.LayoutParams(match, 0, 1f).apply { setMargins(dp(8), 0, dp(8), dp(4)) })
+        root.addView(scroll, LinearLayout.LayoutParams(match, 0, 1f))
 
         // ---- extra keys (only while the keyboard is up) ----
         keyBar = buildKeyBar().also { it.visibility = View.GONE }
-        root.addView(keyBar, LinearLayout.LayoutParams(match, dp(44)).apply { setMargins(dp(8), 0, dp(8), dp(4)) })
+        root.addView(keyBar, LinearLayout.LayoutParams(match, dp(44)))
 
         setContentView(root)
 
@@ -733,8 +733,7 @@ class CodeEditorActivity : Activity() {
         return HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            background = Glass.panel(22f, resources.displayMetrics.density, strength = 1.4f, tint = Themes.cur.header)
-            clipToOutline = true
+            setBackgroundColor(Themes.cur.header)
             addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
     }
@@ -784,7 +783,7 @@ class CodeEditorActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = Glass.panel(26f, resources.displayMetrics.density, strength = 1.6f, fillAlpha = 0.96f)
+            background = GradientDrawable().apply { setColor(c.dialog); cornerRadius = dp(16).toFloat() }
         }
         val query = EditText(this).apply {
             hint = "Type command"
@@ -794,8 +793,8 @@ class CodeEditorActivity : Activity() {
             setHintTextColor(c.hint)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            background = Glass.chip(16f, resources.displayMetrics.density, active = true)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply { setColor(c.dialog); setStroke(dp(1), c.accent) }
+            setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         content.addView(query, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
         val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -878,7 +877,6 @@ class CodeEditorActivity : Activity() {
         dialog.show()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setLayout(minOf(resources.displayMetrics.widthPixels - dp(40), dp(460)), (resources.displayMetrics.heightPixels * 0.78f).toInt())
-        Glass.blur(dialog.window)
     }
 
     private fun copySelection(cut: Boolean) {
@@ -1160,7 +1158,7 @@ class CodeEditorActivity : Activity() {
             setTextColor(c.text)
             setHintTextColor(c.hint)
             setPadding(dp(8), 0, dp(8), 0)
-            background = Glass.chip(12f, resources.displayMetrics.density)
+            background = GradientDrawable().apply { setColor(c.panel); cornerRadius = dp(6).toFloat(); setStroke(dp(1), c.selected) }
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_SEARCH
         }
@@ -1211,9 +1209,8 @@ class CodeEditorActivity : Activity() {
         findInput.setOnEditorActionListener { _, _, _ -> findStep(true); true }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Glass.panel(20f, resources.displayMetrics.density, strength = 1.4f, tint = c.header)
-            clipToOutline = true
-            setPadding(dp(10), dp(6), dp(6), dp(6))
+            setBackgroundColor(c.header)
+            setPadding(dp(8), dp(4), dp(4), dp(4))
             addView(row1)
             addView(replaceRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }
@@ -2002,7 +1999,7 @@ private class CodeEditText(context: Context) : EditText(context) {
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.RIGHT
     }
-    private val bandPaint = Paint().apply { color = (Themes.cur.dialog and 0xFFFFFF) or 0x99000000.toInt() }
+    private val bandPaint = Paint().apply { color = Themes.cur.dialog }
     private companion object {
         const val ID_LINE = 0x4C494E45
     }

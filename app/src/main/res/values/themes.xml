@@ -14,23 +14,20 @@
         <item name="android:colorButtonNormal">?attr/cSelected</item>
         <item name="android:alertDialogTheme">@style/LsdDialog</item>
         <item name="android:popupMenuStyle">@style/LsdPopupMenu</item>
-        <item name="cHeader">#1D2021</item>
-        <item name="cPanel">#282828</item>
-        <item name="cBar">#1D2021</item>
-        <item name="cDivider">#1D2021</item>
-        <item name="cTile">#1D2021</item>
-        <item name="cText">#EBDBB2</item>
-        <item name="cSubtext">#A89984</item>
-        <item name="cIcon">#D5C4A1</item>
-        <item name="cSelected">#504945</item>
-        <item name="cAccent">#FABD2F</item>
-        <item name="cFolder">#FABD2F</item>
-        <item name="cFile">#EBDBB2</item>
-        <item name="cDialog">#3C3836</item>
-        <item name="cHint">#756C5F</item>
-        <item name="cGlassFill">#F23C3836</item>
-        <item name="cGlassEdge">#40EBDBB2</item>
-        <item name="cGlassTile">#991D2021</item>
+        <item name="cHeader">#000000</item>
+        <item name="cPanel">#000000</item>
+        <item name="cBar">#1C1C1E</item>
+        <item name="cDivider">#2C2C2E</item>
+        <item name="cTile">#1C1C1E</item>
+        <item name="cText">#FFFFFF</item>
+        <item name="cSubtext">#98989D</item>
+        <item name="cIcon">#FFFFFF</item>
+        <item name="cSelected">#2C2C2E</item>
+        <item name="cAccent">#0A84FF</item>
+        <item name="cFolder">#0A84FF</item>
+        <item name="cFile">#FFFFFF</item>
+        <item name="cDialog">#1C1C1E</item>
+        <item name="cHint">#6E6E73</item>
     </style>
 
     <style name="Theme.LsdLight" parent="android:Theme.Material.Light.NoActionBar">
@@ -46,28 +43,23 @@
         <item name="android:colorButtonNormal">?attr/cSelected</item>
         <item name="android:alertDialogTheme">@style/LsdDialogLight</item>
         <item name="android:popupMenuStyle">@style/LsdPopupMenuLight</item>
-        <item name="cHeader">#1D2021</item>
-        <item name="cPanel">#282828</item>
-        <item name="cBar">#1D2021</item>
-        <item name="cDivider">#1D2021</item>
-        <item name="cTile">#1D2021</item>
-        <item name="cText">#EBDBB2</item>
-        <item name="cSubtext">#A89984</item>
-        <item name="cIcon">#D5C4A1</item>
-        <item name="cSelected">#504945</item>
-        <item name="cAccent">#FABD2F</item>
-        <item name="cFolder">#FABD2F</item>
-        <item name="cFile">#EBDBB2</item>
-        <item name="cDialog">#3C3836</item>
-        <item name="cHint">#756C5F</item>
-        <item name="cGlassFill">#F23C3836</item>
-        <item name="cGlassEdge">#40EBDBB2</item>
-        <item name="cGlassTile">#991D2021</item>
+        <item name="cHeader">#000000</item>
+        <item name="cPanel">#000000</item>
+        <item name="cBar">#1C1C1E</item>
+        <item name="cDivider">#2C2C2E</item>
+        <item name="cTile">#1C1C1E</item>
+        <item name="cText">#FFFFFF</item>
+        <item name="cSubtext">#98989D</item>
+        <item name="cIcon">#FFFFFF</item>
+        <item name="cSelected">#2C2C2E</item>
+        <item name="cAccent">#0A84FF</item>
+        <item name="cFolder">#0A84FF</item>
+        <item name="cFile">#FFFFFF</item>
+        <item name="cDialog">#1C1C1E</item>
+        <item name="cHint">#6E6E73</item>
     </style>
 
     <style name="LsdDialog" parent="android:Theme.Material.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/bg_glass_dialog</item>
-        <item name="android:windowElevation">0dp</item>
         <item name="android:colorBackground">?attr/cDialog</item>
         <item name="android:textColorPrimary">?attr/cText</item>
         <item name="android:textColorSecondary">?attr/cText</item>
@@ -79,8 +71,6 @@
     </style>
 
     <style name="LsdDialogLight" parent="android:Theme.Material.Light.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/bg_glass_dialog</item>
-        <item name="android:windowElevation">0dp</item>
         <item name="android:colorBackground">?attr/cDialog</item>
         <item name="android:textColorPrimary">?attr/cText</item>
         <item name="android:textColorSecondary">?attr/cText</item>
@@ -100,25 +90,22 @@
     </style>
 
     <style name="T_lsd" parent="Theme.Lsd">
-        <item name="cHeader">#1D2021</item>
-        <item name="cPanel">#282828</item>
-        <item name="cBar">#1D2021</item>
-        <item name="cDivider">#1D2021</item>
-        <item name="cTile">#1D2021</item>
-        <item name="cText">#EBDBB2</item>
-        <item name="cSubtext">#A89984</item>
-        <item name="cIcon">#D5C4A1</item>
-        <item name="cSelected">#504945</item>
-        <item name="cAccent">#FABD2F</item>
-        <item name="cFolder">#FABD2F</item>
-        <item name="cFile">#EBDBB2</item>
-        <item name="cDialog">#3C3836</item>
-        <item name="cHint">#756C5F</item>
+        <item name="cHeader">#000000</item>
+        <item name="cPanel">#000000</item>
+        <item name="cBar">#1C1C1E</item>
+        <item name="cDivider">#2C2C2E</item>
+        <item name="cTile">#1C1C1E</item>
+        <item name="cText">#FFFFFF</item>
+        <item name="cSubtext">#98989D</item>
+        <item name="cIcon">#FFFFFF</item>
+        <item name="cSelected">#2C2C2E</item>
+        <item name="cAccent">#0A84FF</item>
+        <item name="cFolder">#0A84FF</item>
+        <item name="cFile">#FFFFFF</item>
+        <item name="cDialog">#1C1C1E</item>
+        <item name="cHint">#6E6E73</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F23C3836</item>
-        <item name="cGlassEdge">#40EBDBB2</item>
-        <item name="cGlassTile">#991D2021</item>
     </style>
 
     <style name="T_catppuccin_frappe" parent="Theme.Lsd">
@@ -138,9 +125,6 @@
         <item name="cHint">#767D98</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F2414559</item>
-        <item name="cGlassEdge">#40B5BFE2</item>
-        <item name="cGlassTile">#99232634</item>
     </style>
 
     <style name="T_catppuccin_latte" parent="Theme.LsdLight">
@@ -160,9 +144,6 @@
         <item name="cHint">#A0A3B2</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#F2E6E9EF</item>
-        <item name="cGlassEdge">#405C5F77</item>
-        <item name="cGlassTile">#99DCE0E8</item>
     </style>
 
     <style name="T_catppuccin_macchiato" parent="Theme.Lsd">
@@ -182,9 +163,6 @@
         <item name="cHint">#717791</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F2363A4F</item>
-        <item name="cGlassEdge">#40B8C0E0</item>
-        <item name="cGlassTile">#99181926</item>
     </style>
 
     <style name="T_catppuccin_mocha" parent="Theme.Lsd">
@@ -204,9 +182,6 @@
         <item name="cHint">#70748A</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F2313244</item>
-        <item name="cGlassEdge">#40BAC2DE</item>
-        <item name="cGlassTile">#9911111B</item>
     </style>
 
     <style name="T_black" parent="Theme.LsdLight">
@@ -226,9 +201,6 @@
         <item name="cHint">#999999</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#F2F4F4F4</item>
-        <item name="cGlassEdge">#40000000</item>
-        <item name="cGlassTile">#99EEEEEE</item>
     </style>
 
     <style name="T_default" parent="Theme.Lsd">
@@ -248,9 +220,6 @@
         <item name="cHint">#686868</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F22B2B2B</item>
-        <item name="cGlassEdge">#40D8D8D8</item>
-        <item name="cGlassTile">#99141414</item>
     </style>
 
     <style name="T_dracula" parent="Theme.Lsd">
@@ -270,9 +239,6 @@
         <item name="cHint">#666E8F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F2343746</item>
-        <item name="cGlassEdge">#40F8F8F2</item>
-        <item name="cGlassTile">#991E1F29</item>
     </style>
 
     <style name="T_frosty" parent="Theme.Lsd">
@@ -292,9 +258,6 @@
         <item name="cHint">#659097</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F2173942</item>
-        <item name="cGlassEdge">#40E0F7FA</item>
-        <item name="cGlassTile">#9909191E</item>
     </style>
 
     <style name="T_gruvbox_dark" parent="Theme.Lsd">
@@ -314,9 +277,6 @@
         <item name="cHint">#756C5F</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F23C3836</item>
-        <item name="cGlassEdge">#40EBDBB2</item>
-        <item name="cGlassTile">#991D2021</item>
     </style>
 
     <style name="T_gruvbox_light" parent="Theme.LsdLight">
@@ -336,9 +296,6 @@
         <item name="cHint">#AFA38C</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#F2F2E5BC</item>
-        <item name="cGlassEdge">#403C3836</item>
-        <item name="cGlassTile">#99EBDBB2</item>
     </style>
 
     <style name="T_kanagawa_dragon" parent="Theme.Lsd">
@@ -358,9 +315,6 @@
         <item name="cHint">#5F605B</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F2282727</item>
-        <item name="cGlassEdge">#40C8C093</item>
-        <item name="cGlassTile">#990D0C0C</item>
     </style>
 
     <style name="T_kanagawa_lotus" parent="Theme.LsdLight">
@@ -380,9 +334,6 @@
         <item name="cHint">#A5A085</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#F2EAE3B2</item>
-        <item name="cGlassEdge">#4043436C</item>
-        <item name="cGlassTile">#99E5DDB0</item>
     </style>
 
     <style name="T_kanagawa_wave" parent="Theme.Lsd">
@@ -402,9 +353,6 @@
         <item name="cHint">#6A6760</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F22A2A37</item>
-        <item name="cGlassEdge">#40C8C093</item>
-        <item name="cGlassTile">#9916161D</item>
     </style>
 
     <style name="T_one_dark" parent="Theme.Lsd">
@@ -424,9 +372,6 @@
         <item name="cHint">#5C616A</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F22C313A</item>
-        <item name="cGlassEdge">#40ABB2BF</item>
-        <item name="cGlassTile">#9921252B</item>
     </style>
 
     <style name="T_rose_pine" parent="Theme.Lsd">
@@ -446,9 +391,6 @@
         <item name="cHint">#605D74</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F226233A</item>
-        <item name="cGlassEdge">#40E0DEF4</item>
-        <item name="cGlassTile">#9912101C</item>
     </style>
 
     <style name="T_rose_pine_dawn" parent="Theme.LsdLight">
@@ -468,9 +410,6 @@
         <item name="cHint">#ADA8B7</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="cGlassFill">#F2FFFAF3</item>
-        <item name="cGlassEdge">#40575279</item>
-        <item name="cGlassTile">#99F2E9E1</item>
     </style>
 
     <style name="T_rose_pine_moon" parent="Theme.Lsd">
@@ -490,9 +429,6 @@
         <item name="cHint">#64617C</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F22A273F</item>
-        <item name="cGlassEdge">#40E0DEF4</item>
-        <item name="cGlassTile">#99191726</item>
     </style>
 
     <style name="T_solarized_dark" parent="Theme.Lsd">
@@ -512,9 +448,6 @@
         <item name="cHint">#3D5B64</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F2073642</item>
-        <item name="cGlassEdge">#40839496</item>
-        <item name="cGlassTile">#9900212B</item>
     </style>
 
     <style name="T_tokyonight" parent="Theme.Lsd">
@@ -534,9 +467,6 @@
         <item name="cHint">#4F5470</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F21F2335</item>
-        <item name="cGlassEdge">#40C0CAF5</item>
-        <item name="cGlassTile">#9916161E</item>
     </style>
 
     <style name="T_white" parent="Theme.Lsd">
@@ -556,9 +486,44 @@
         <item name="cHint">#666666</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="cGlassFill">#F21C1C1C</item>
-        <item name="cGlassEdge">#40FFFFFF</item>
-        <item name="cGlassTile">#99141414</item>
+    </style>
+
+    <style name="T_pure_liquid" parent="Theme.Lsd">
+        <item name="cHeader">#000000</item>
+        <item name="cPanel">#000000</item>
+        <item name="cBar">#1C1C1E</item>
+        <item name="cDivider">#2C2C2E</item>
+        <item name="cTile">#1C1C1E</item>
+        <item name="cText">#FFFFFF</item>
+        <item name="cSubtext">#98989D</item>
+        <item name="cIcon">#FFFFFF</item>
+        <item name="cSelected">#2C2C2E</item>
+        <item name="cAccent">#0A84FF</item>
+        <item name="cFolder">#0A84FF</item>
+        <item name="cFile">#FFFFFF</item>
+        <item name="cDialog">#1C1C1E</item>
+        <item name="cHint">#6E6E73</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="T_pure_liquid_light" parent="Theme.LsdLight">
+        <item name="cHeader">#F5F5F7</item>
+        <item name="cPanel">#F2F2F7</item>
+        <item name="cBar">#FFFFFF</item>
+        <item name="cDivider">#D8D8DC</item>
+        <item name="cTile">#FFFFFF</item>
+        <item name="cText">#1D1D1F</item>
+        <item name="cSubtext">#6E6E73</item>
+        <item name="cIcon">#1D1D1F</item>
+        <item name="cSelected">#E5E5EA</item>
+        <item name="cAccent">#007AFF</item>
+        <item name="cFolder">#007AFF</item>
+        <item name="cFile">#1D1D1F</item>
+        <item name="cDialog">#FFFFFF</item>
+        <item name="cHint">#86868B</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 
 </resources>

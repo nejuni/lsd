@@ -2,7 +2,7 @@
 
 lsd is a small, quiet file manager for Android inspired by mt-manager but its open-source. It shows two folders side by side and has a video player built in.
 
-It has 21 colour themes (Gruvbox dark is the default) and no ads. It is written in Kotlin, the package name is
+It has 23 colour themes (**Pure Liquid** OLED dark is the default, alongside **Pure Liquid Light**, **Lsd Gruvbox**, and 20 more palettes) with Liquid Glass UI and no ads. It is written in Kotlin, the package name is
 `com.nejuni.lsd`, and it is made by [nejuni](mailto:ume@aster.cx). It runs on arm64 and armv7 phones, and it works
 with Android's 16 KB page size.
 
@@ -243,6 +243,18 @@ or WSL.
 
 AGP 9 needs Gradle 9.6 or newer, JDK 17 and build-tools 36.0.0. It compiles Kotlin by itself, so the separate
 `org.jetbrains.kotlin.android` plugin is not used. Keep Gradle 9 and AGP 9 together.
+
+---
+
+### Appearance, Liquid Glass, and Disable animations (Settings)
+
+Open **Settings** from the menu drawer or top-right More menu:
+
+- **Theme:** Pick **Pure Liquid** (default), **Pure Liquid Light**, **Lsd Gruvbox (original)**, or any of the 20 built-in palettes. The dual panes, top/bottom glass dock, dialogs, text editor, media player, and home-screen icon all switch to match.
+- **Liquid Glass intensity & Pill color strength:** Adjust panel translucency (`0%–200%`) and button/pill accent saturation & contrast (`35%–150%`) with an interactive **Live UI preview** card updating in real time.
+- **Dual-pane typography & density:** Adjust file name font size (`12sp–20sp`) or toggle compact rows while keeping both panes full-width so long filenames stay readable.
+- **Disable animations (battery and RAM saver):** Turn off all animations at once or disable individual effects (dock lens springs, switch droplet shaders, touch bounce & drag, window blur & backdrop orbs) and toggle **Reduce thumbnail RAM usage** (downscales thumbnails to `96px` and lowers the in-memory thumbnail cache limit).
+- **File Manager & Code Editor controls:** Toggle hidden files, inspect or clear left/right home folders, manage custom storage shortcuts, connect/open Termux storage, configure editor soft wrap & font size, and clear thumbnail cache / history / bookmarks.
 
 ---
 

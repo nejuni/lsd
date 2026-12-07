@@ -14,8 +14,4 @@
     <attr name="cFile" format="color" />
     <attr name="cDialog" format="color" />
     <attr name="cHint" format="color" />
-    <!-- liquid glass: translucent fill / hairline rim / icon tile, derived from the theme colours -->
-    <attr name="cGlassFill" format="color" />
-    <attr name="cGlassEdge" format="color" />
-    <attr name="cGlassTile" format="color" />
 </resources>

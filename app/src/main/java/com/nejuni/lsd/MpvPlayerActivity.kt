@@ -126,7 +126,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(3), dp(12), dp(3))
-            background = Glass.panel(22f, resources.displayMetrics.density, strength = 1.2f, roundBottom = false, tint = Themes.cur.header)
+            setBackgroundColor(((Themes.cur.header and 0xFFFFFF) or 0xB3000000.toInt()))
         }
         title = TextView(this).apply {
             text = media.substringAfterLast('/').substringBefore('?').ifBlank { media }
@@ -217,8 +217,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(2), dp(4), dp(2))
-            background = Glass.panel(22f, resources.displayMetrics.density, strength = 1.2f, tint = Themes.cur.header)
-            clipToOutline = true
+            setBackgroundColor(((Themes.cur.header and 0xFFFFFF) or 0xB3000000.toInt()))
         }
         topButtons.addView(iconControl(R.drawable.ic_player_lock, "Lock controls", ::toggleLock))
         topButtons.addView(iconControl(R.drawable.ic_player_pip, "Picture in picture", ::enterPip))
@@ -228,8 +227,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         })
         unlockButton = iconControl(R.drawable.ic_player_unlock, "Unlock controls", ::toggleLock).apply {
             visibility = View.GONE
-            background = Glass.panel(22f, resources.displayMetrics.density, strength = 1.2f, tint = Themes.cur.header)
-            clipToOutline = true
+            setBackgroundColor(((Themes.cur.header and 0xFFFFFF) or 0xB3000000.toInt()))
         }
         root.addView(unlockButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
             topMargin = dp(8); rightMargin = dp(8)
