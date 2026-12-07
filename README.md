@@ -17,7 +17,7 @@ The idea is simple: open two folders, then move things between them.
 - Delete, rename, create files and folders, search and sort.
 - Look inside ZIP and TAR files, extract them, or make new ones.
 - Open text and code files in a small editor with syntax colours.
-- Play video, audio and online streams in the built-in mpv player.
+- Play video, audio and online streams in the built-in mpv player (with buffered disk + RAM read-ahead cache for large streams and instant long-video seeking).
 - Receive files that you share from other apps.
 - Show thumbnails for images, videos and APK icons. You can install an APK with one tap.
 - Browse the private Termux folder, SD cards and USB drives.
@@ -30,7 +30,9 @@ stream links in the player.
 
 ## How to use it
 
-### Swipes
+### Dual-pane switching & Swipes
+
+Touching or scrolling either pane activates it immediately and flashes a subtle pulse along the center divider.
 
 | What you do | What happens |
 | --- | --- |
@@ -46,45 +48,42 @@ stream links in the player.
 
 Choose Cut or Copy and lsd starts straight away. It does not ask you to confirm.
 
-A bar above the bottom toolbar shows the name of the job, the file it is working on and the percentage, in the
+A bar above the bottom dock shows the name of the job, the file it is working on and the percentage, in the
 colours of your theme. Copies on the same storage use the system's fast copy, and moves inside one storage are
 instant renames.
 
 The place where files go is always the folder in the other pane. So open the target folder there first. The
-mirror arrows can help you with that.
+Mirror button can help you with that.
 
-### The bottom bar
+### The bottom dock
 
-From left to right:
+From left to right inside the floating pill and detached `+` droplet:
 
-- V: type or paste a link to stream audio or video in the player.
-- H: shows your last nine folders and your bookmarks.
-- Plus button: tap it to make a new file or folder in the active pane. Long-press it to type a folder path and
-  open that folder in the left pane. When you make something new, type a name for a file, or end the name with
-  `/` to make a folder. Names like `a/b/c/` and `a/b.txt` also create any missing parent folders.
-- Mirror arrows: make the other pane jump to the folder you are in. If you are searching, the same search runs
+- **Stream**: type or paste a link to stream audio or video in the player.
+- **Places**: shows your last nine folders and your bookmarks.
+- **Mirror**: make the other pane jump to the folder you are in. If you are searching, the same search runs
   in the other pane too, so both panes show the results.
-- Up arrow: go to the parent folder.
+- **Up**: go to the parent folder.
+- **`+` button**: tap it to make a new file or folder in the active pane. Long-press it to type a folder path and
+  open that folder in the active pane. When you make something new, type a name for a file, or end the name with
+  `/` to make a folder. Names like `a/b/c/` and `a/b.txt` also create any missing parent folders.
 
-You can bookmark any file or folder from the right-swipe menu. To remove a bookmark, swipe it to the left.
+You can bookmark any file or folder from the right-swipe menu. To remove a bookmark, swipe it to the left or remove it from Places.
 
 ### The three-dot menu (top right)
 
-- Search: choose File (names that contain your text) or In-file (text inside files). It looks in the current
-  folder and every folder under it. In-file search skips binary files and files over 8 MB. It reads a few files
-  at the same time and shows the first line number that matches. Results show up while it is still searching,
-  and the header says "searching" until it is done. In-file search does not work inside the Termux folder.
-- Select all.
-- Sort: by name, size, date or type. You can also reverse it. Folders always stay on top.
-- Set as Home: this pane will always start in this folder, with this sort order, when the app opens. Choose
+- **Search**: choose File names or In-file text. It looks in the current folder and every folder under it. In-file
+  search skips binary files and files over 8 MB, reads files in parallel and shows matching results live while
+  searching. In-file search does not work inside the Termux folder.
+- **Sort**: switch Left or Right pane and sort by Name, Size, Date or Type, with Reverse order. Folders always stay on top.
+- **Set as Home**: this pane will always start in this folder, with this sort order, when the app opens. Choose
   "Remove home" to go back to normal.
-- Shared files: the folder where shared files land (more on this below).
-- Themes: pick one of the 21 colour themes.
+- **Shared files**: the folder where shared files land (more on this below).
+- **Settings**: pick from 23 themes (Pure Liquid default, Pure Liquid Light, Lsd Gruvbox, and more), adjust glass blur, pill color strength with live UI preview, compact density, Disable animations (battery & RAM savings), and Code Editor options.
 
 ### The menu button (top left)
 
-This menu has internal storage, every SD card or USB drive that is plugged in, the Termux private folder, a
-switch for hidden files, Select all, and any shortcuts you added with "Add local storage".
+Opens a compact floating storage card with internal storage, connected SD cards or USB drives, the Termux private folder, folder shortcuts added with "Add local storage", a scratch Text Editor shortcut, and Settings.
 
 Tap the folder path at the top to copy it.
 

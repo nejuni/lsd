@@ -107,6 +107,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Themes.apply(this)
+        UiPrefs.load(this)
         super.onCreate(savedInstanceState)
         window.navigationBarColor = Themes.cur.header
         registerBackHandler()
@@ -151,11 +152,17 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onStartTrackingTouch(bar: SeekBar) { scrubbing = true; handler.removeCallbacks(hideControls) }
             override fun onStopTrackingTouch(bar: SeekBar) {
-                if (durationSeconds > 0) MPVLib.setPropertyDouble("time-pos", durationSeconds * bar.progress / 1000.0)
+                if (durationSeconds > 0) seekAbsolute(durationSeconds * bar.progress / 1000.0, if (streamUrl) "absolute" else "absolute+exact")
                 scrubbing = false
                 scheduleHideControls()
             }
-            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) { }
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser && durationSeconds > 0) {
+                    val pos = durationSeconds * progress / 1000.0
+                    elapsedLabel.text = timeText(pos)
+                    remainingLabel.text = "-" + timeText((durationSeconds - pos).coerceAtLeast(0.0))
+                }
+            }
         })
 
         val buttonLine = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
@@ -748,7 +755,11 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
                 // Tearing mpv down can take a while; do it off the UI thread so closing is instant
                 // and the file manager underneath stays responsive.
                 val view = player
-                teardown = Thread { try { view.destroy() } catch (_: Throwable) { } }.also { it.start() }
+                val streamCache = File(cacheDir, "mpv_stream_cache")
+                teardown = Thread {
+                    try { view.destroy() } catch (_: Throwable) { }
+                    try { if (streamCache.exists()) streamCache.deleteRecursively() } catch (_: Throwable) { }
+                }.also { it.start() }
             }
         }
         super.onDestroy()
@@ -790,9 +801,26 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
             MPVLib.setOptionString("ytdl", "no")
             MPVLib.setOptionString("input-default-bindings", "no")
             if (stream) {
-                // Remote media keeps the original read-ahead / seek-back buffers.
-                MPVLib.setOptionString("demuxer-max-bytes", "67108864")
-                MPVLib.setOptionString("demuxer-max-back-bytes", "33554432")
+                val streamCache = File(context.cacheDir, "mpv_stream_cache").apply { mkdirs() }
+                val lowRam = G.lowRamMode
+                MPVLib.setOptionString("cache", "yes")
+                MPVLib.setOptionString("cache-on-disk", "yes")
+                MPVLib.setOptionString("demuxer-cache-dir", streamCache.absolutePath)
+                MPVLib.setOptionString("demuxer-max-bytes", if (lowRam) "134217728" else "536870912")
+                MPVLib.setOptionString("demuxer-max-back-bytes", if (lowRam) "67108864" else "268435456")
+                MPVLib.setOptionString("cache-secs", "600")
+                MPVLib.setOptionString("demuxer-readahead-secs", "180")
+                MPVLib.setOptionString("force-seekable", "yes")
+                MPVLib.setOptionString("hr-seek", "yes")
+                MPVLib.setOptionString("hr-seek-framedrop", "yes")
+                MPVLib.setOptionString("cache-pause", "yes")
+                MPVLib.setOptionString("cache-pause-initial", "no")
+                MPVLib.setOptionString("cache-pause-wait", "2")
+                MPVLib.setOptionString("network-timeout", "30")
+                MPVLib.setOptionString(
+                    "stream-lavf-o",
+                    "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=4,rw_timeout=15000000,multiple_requests=1"
+                )
                 MPVLib.setOptionString("tls-verify", "yes")
                 MPVLib.setOptionString("tls-ca-file", "${context.filesDir.absolutePath}/cacert.pem")
             } else {

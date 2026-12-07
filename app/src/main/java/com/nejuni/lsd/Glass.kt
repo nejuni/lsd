@@ -216,12 +216,19 @@ fun glassFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
 )
 
 @Composable
-private fun DialogWindowGlass() {
+private fun DialogWindowGlass(autoKeyboard: Boolean = false) {
     val view = LocalView.current
     val blurEnabled = G.allowBlur
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
         window.setDimAmount(if (blurEnabled) 0.68f else 0.76f)
+        if (autoKeyboard) {
+            @Suppress("DEPRECATION")
+            window.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            )
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (blurEnabled) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
@@ -243,10 +250,11 @@ fun GlassDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     properties: DialogProperties = DialogProperties(),
+    autoKeyboard: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
-        DialogWindowGlass()
+        DialogWindowGlass(autoKeyboard = autoKeyboard)
         val baseColor = if (G.palette.isPureLiquid) {
             if (G.palette.light) Color(0xFFFFFFFF).copy(alpha = 0.96f) else Color(0xFF1C1C1E).copy(alpha = 0.96f)
         } else {

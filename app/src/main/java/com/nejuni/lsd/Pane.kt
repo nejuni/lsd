@@ -118,9 +118,10 @@ class Pane(
     // ---------- sort / search ----------
 
     fun setSort(key: Int, reverse: Boolean) {
-        sortKey = key
+        sortKey = key.coerceIn(FileOps.SORT_NAME, FileOps.SORT_TYPE)
         sortReverse = reverse
-        load()
+        load(resetScroll = true)
+        act.onSortChanged(this)
     }
 
     fun restoreSort(key: Int, reverse: Boolean) {

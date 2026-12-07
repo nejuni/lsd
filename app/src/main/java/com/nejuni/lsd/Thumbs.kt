@@ -44,7 +44,13 @@ object Thumbs {
 
     fun cachedBitmap(e: Entry): Bitmap? = cache.get(e.file.path + "|" + e.modified)
 
-    fun loadBitmap(ctx: Context, e: Entry, ext: String, onLoaded: (Bitmap?) -> Unit) {
+    fun loadBitmap(
+        ctx: Context,
+        e: Entry,
+        ext: String,
+        cancelled: java.util.concurrent.atomic.AtomicBoolean,
+        onLoaded: (Bitmap?) -> Unit,
+    ) {
         val key = e.file.path + "|" + e.modified
         cache.get(key)?.let {
             onLoaded(it)
@@ -53,13 +59,16 @@ object Thumbs {
         val app = ctx.applicationContext
         val targetEdge = if (lowMemory) 96 else 160
         pool.execute {
+            if (cancelled.get()) return@execute
             val bmp = try {
                 decode(app, e.file, ext, targetEdge)
             } catch (_: Throwable) {
                 null
             }
-            if (bmp != null) cache.put(key, bmp)
-            Bg.main.post { onLoaded(bmp) }
+            if (bmp != null) {
+                cache.put(key, bmp)
+                if (!cancelled.get()) Bg.main.post { if (!cancelled.get()) onLoaded(bmp) }
+            }
         }
     }
 

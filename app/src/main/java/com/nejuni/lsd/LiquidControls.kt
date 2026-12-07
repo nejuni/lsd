@@ -1283,6 +1283,12 @@ internal fun LsdBottomDock(
             }
         } else {
             var lastTappedSlot by remember { mutableStateOf<Int?>(null) }
+            LaunchedEffect(lastTappedSlot, placesOpen) {
+                if (lastTappedSlot != null && !placesOpen) {
+                    delay(260L)
+                    lastTappedSlot = null
+                }
+            }
             val activeSlot = when {
                 placesOpen -> 1
                 lastTappedSlot != null -> lastTappedSlot

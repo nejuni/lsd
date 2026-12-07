@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -78,15 +80,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
@@ -134,59 +143,62 @@ internal fun StorageDrawerOverlay(
             .zIndex(15f)
     ) {
         val drawerBg = if (palette.isPureLiquid) {
-            if (palette.light) Color(0xFFF5F5F7) else Color(0xFF141416)
+            if (palette.light) Color(0xFFF5F5F7).copy(alpha = 0.96f) else Color(0xFF141416).copy(alpha = 0.95f)
         } else {
-            G.bg0H
+            G.bg0H.copy(alpha = 0.96f)
         }
+        val drawerShape = RoundedCornerShape(22.dp)
         Column(
             Modifier
-                .fillMaxHeight()
-                .widthIn(min = 270.dp, max = 315.dp)
-                .graphicsLayer {
-                    translationX = (anim.value - 1f) * 320f
-                    alpha = anim.value
-                }
-                .background(drawerBg)
-                .glass(RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp), tint = G.bg1, strength = 1.05f)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(10.dp)
+                .width(272.dp)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    translationX = (anim.value - 1f) * 300f
+                    alpha = anim.value
+                }
+                .clip(drawerShape)
+                .background(drawerBg)
+                .glass(drawerShape, tint = G.bg1, strength = 1.05f)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .padding(horizontal = 12.dp, vertical = 12.dp)
         ) {
             // Drawer Header
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
-                    Modifier.size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                    Modifier.size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(G.badgeBg(G.folder))
-                        .border(0.85.dp, G.pillBorder(G.folder, active = true), RoundedCornerShape(14.dp)),
+                        .border(0.85.dp, G.pillBorder(G.folder, active = true), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Folder, null, tint = G.pillText(G.folder, active = true), modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.Folder, null, tint = G.pillText(G.folder, active = true), modifier = Modifier.size(22.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("LSD", color = G.pillText(G.folder, active = true), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("Dual-pane file manager", color = G.fg4, fontSize = 12.sp)
+                    Text("LSD", color = G.pillText(G.folder, active = true), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Dual-pane file manager", color = G.fg4, fontSize = 11.5.sp)
                 }
                 LiquidCircleButton(
                     icon = Icons.Rounded.Close,
                     contentDescription = "Close drawer",
                     onClick = onDismiss,
-                    size = 34.dp,
-                    iconSize = 18.dp
+                    size = 32.dp,
+                    iconSize = 16.dp
                 )
             }
 
             stats?.let { (used, total) ->
                 if (total > 0L) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth()) {
-                            Text("Internal storage", color = G.fg4, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
-                            Text("${fmtGb(used)} / ${fmtGb(total)}", color = G.fg, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text("Internal storage", color = G.fg4, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            Text("${fmtGb(used)} / ${fmtGb(total)}", color = G.fg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
                         LiquidProgress((used.toDouble() / total.toDouble()).toFloat(), indeterminate = false, modifier = Modifier.fillMaxWidth())
                     }
@@ -194,7 +206,7 @@ internal fun StorageDrawerOverlay(
             }
 
             LiquidSettingsDivider()
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
 
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SheetRow(Icons.Rounded.PhoneAndroid, "Internal storage", rootPath, tint = G.yellow) {
@@ -236,13 +248,13 @@ internal fun StorageDrawerOverlay(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             GlassPillButton(
                 text = "Minimize",
                 onClick = onDismiss,
                 color = G.yellow,
                 modifier = Modifier.fillMaxWidth(),
-                height = 42.dp
+                height = 38.dp
             )
         }
     }
@@ -657,16 +669,49 @@ private fun PropRow(label: String, value: String, mono: Boolean = false, onTap: 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SortDialog(
-    paneTitle: String,
-    initialKey: Int,
-    initialReverse: Boolean,
+    initialLeftActive: Boolean,
+    leftKey: Int,
+    leftReverse: Boolean,
+    rightKey: Int,
+    rightReverse: Boolean,
     onDismiss: () -> Unit,
-    onApply: (key: Int, reverse: Boolean) -> Unit,
+    onApply: (forLeft: Boolean, key: Int, reverse: Boolean) -> Unit,
 ) {
-    var key by remember { mutableIntStateOf(initialKey) }
-    var reverse by remember { mutableStateOf(initialReverse) }
+    var forLeft by remember { mutableStateOf(initialLeftActive) }
+    var key by remember { mutableIntStateOf(if (initialLeftActive) leftKey else rightKey) }
+    var reverse by remember { mutableStateOf(if (initialLeftActive) leftReverse else rightReverse) }
+
+    val orderHint = when (key) {
+        FileOps.SORT_SIZE -> if (reverse) "Largest -> Smallest (folders Z -> A)" else "Smallest -> Largest (folders A -> Z)"
+        FileOps.SORT_DATE -> if (reverse) "Newest -> Oldest" else "Oldest -> Newest"
+        FileOps.SORT_TYPE -> if (reverse) "Extension Z -> A" else "Extension A -> Z"
+        else -> if (reverse) "Z -> A" else "A -> Z"
+    }
+
     GlassDialog(onDismissRequest = onDismiss) {
-        Text("Sort · $paneTitle", color = G.fg, style = MaterialTheme.typography.titleLarge)
+        Text("Sort pane", color = G.fg, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Left pane" to true, "Right pane" to false).forEach { (label, isL) ->
+                val active = forLeft == isL
+                val accent = if (active) G.aqua else G.fg4
+                Box(
+                    Modifier.weight(1f)
+                        .clip(Glass.pill)
+                        .background(G.pillBg(accent, active = active))
+                        .border(0.9.dp, G.pillBorder(accent, active = active), Glass.pill)
+                        .clickable {
+                            forLeft = isL
+                            key = if (isL) leftKey else rightKey
+                            reverse = if (isL) leftReverse else rightReverse
+                        }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, color = if (active) G.pillText(G.aqua, active = true) else G.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         Spacer(Modifier.height(10.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Name" to FileOps.SORT_NAME, "Size" to FileOps.SORT_SIZE, "Date" to FileOps.SORT_DATE, "Type" to FileOps.SORT_TYPE).forEach { (label, k) ->
@@ -685,13 +730,16 @@ internal fun SortDialog(
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().clickable { reverse = !reverse }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Reverse order", color = G.fg, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text("Reverse order", color = G.fg, fontSize = 15.sp)
+                Text(orderHint, color = G.fg4, fontSize = 11.5.sp)
+            }
             LiquidSwitch(checked = reverse, onCheckedChange = { reverse = it })
         }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             GlassPillButton("Cancel", onDismiss, color = G.fg, tint = G.bg3)
-            GlassPillButton("Apply", { onApply(key, reverse); onDismiss() }, color = G.yellow)
+            GlassPillButton("Apply", { onApply(forLeft, key, reverse); onDismiss() }, color = G.yellow)
         }
     }
 }
@@ -706,9 +754,20 @@ internal fun SearchDialog(
     onClear: () -> Unit,
     onSearch: (query: String, inFiles: Boolean) -> Unit,
 ) {
-    var query by remember { mutableStateOf(initialQuery) }
+    var queryField by remember {
+        mutableStateOf(TextFieldValue(initialQuery, selection = TextRange(0, initialQuery.length)))
+    }
     var inFiles by remember { mutableStateOf(initialInFiles) }
-    GlassDialog(onDismissRequest = onDismiss) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        delay(60)
+        runCatching { focusRequester.requestFocus() }
+        keyboard?.show()
+    }
+
+    GlassDialog(onDismissRequest = onDismiss, autoKeyboard = true) {
         Text("Search in $folderLabel", color = G.fg, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -730,13 +789,18 @@ internal fun SearchDialog(
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+            value = queryField,
+            onValueChange = { queryField = it },
             label = { Text(if (inFiles) "Text inside files" else "File or folder name") },
             singleLine = true,
             shape = Glass.small,
             colors = glassFieldColors(),
-            modifier = Modifier.fillMaxWidth()
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                onSearch(queryField.text.trim(), inFiles)
+                onDismiss()
+            }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
         )
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
@@ -744,7 +808,7 @@ internal fun SearchDialog(
                 GlassPillButton("Clear", { onClear(); onDismiss() }, color = G.red)
             }
             GlassPillButton("Cancel", onDismiss, color = G.fg, tint = G.bg3)
-            GlassPillButton("Search", { onSearch(query.trim(), inFiles); onDismiss() }, color = G.yellow)
+            GlassPillButton("Search", { onSearch(queryField.text.trim(), inFiles); onDismiss() }, color = G.yellow)
         }
     }
 }
@@ -755,26 +819,52 @@ internal fun SingleInputDialog(
     label: String,
     initialValue: String = "",
     confirmLabel: String = "OK",
+    selectBasename: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var text by remember { mutableStateOf(initialValue) }
-    GlassDialog(onDismissRequest = onDismiss) {
+    var field by remember {
+        val sel = if (selectBasename && initialValue.isNotEmpty()) {
+            val dot = initialValue.lastIndexOf('.')
+            val end = if (dot > 0) dot else initialValue.length
+            TextRange(0, end)
+        } else {
+            TextRange(initialValue.length)
+        }
+        mutableStateOf(TextFieldValue(initialValue, selection = sel))
+    }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        delay(60)
+        runCatching { focusRequester.requestFocus() }
+        keyboard?.show()
+    }
+
+    GlassDialog(onDismissRequest = onDismiss, autoKeyboard = true) {
         Text(title, color = G.fg, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
+            value = field,
+            onValueChange = { field = it },
             label = { Text(label) },
             singleLine = true,
             shape = Glass.small,
             colors = glassFieldColors(),
-            modifier = Modifier.fillMaxWidth()
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                if (field.text.isNotBlank()) {
+                    onConfirm(field.text)
+                    onDismiss()
+                }
+            }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
         )
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             GlassPillButton("Cancel", onDismiss, color = G.fg, tint = G.bg3)
-            GlassPillButton(confirmLabel, { onConfirm(text); onDismiss() }, color = G.yellow, enabled = text.isNotBlank())
+            GlassPillButton(confirmLabel, { onConfirm(field.text); onDismiss() }, color = G.yellow, enabled = field.text.isNotBlank())
         }
     }
 }
@@ -784,9 +874,18 @@ internal fun ArchiveCreateDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String, format: String) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
+    var nameField by remember { mutableStateOf(TextFieldValue("")) }
     var format by remember { mutableStateOf(ArchiveOps.ZIP) }
-    GlassDialog(onDismissRequest = onDismiss) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) {
+        delay(60)
+        runCatching { focusRequester.requestFocus() }
+        keyboard?.show()
+    }
+
+    GlassDialog(onDismissRequest = onDismiss, autoKeyboard = true) {
         Text("Create archive", color = G.fg, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -808,18 +907,25 @@ internal fun ArchiveCreateDialog(
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
+            value = nameField,
+            onValueChange = { nameField = it },
             label = { Text("Archive name") },
             singleLine = true,
             shape = Glass.small,
             colors = glassFieldColors(),
-            modifier = Modifier.fillMaxWidth()
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                if (nameField.text.isNotBlank()) {
+                    onConfirm(nameField.text.trim(), format)
+                    onDismiss()
+                }
+            }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
         )
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             GlassPillButton("Cancel", onDismiss, color = G.fg, tint = G.bg3)
-            GlassPillButton("Create", { onConfirm(name.trim(), format); onDismiss() }, color = G.yellow, enabled = name.isNotBlank())
+            GlassPillButton("Create", { onConfirm(nameField.text.trim(), format); onDismiss() }, color = G.yellow, enabled = nameField.text.isNotBlank())
         }
     }
 }

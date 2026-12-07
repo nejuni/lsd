@@ -24,13 +24,18 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +63,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -68,9 +74,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -81,7 +89,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.delay
 import java.io.File
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
 
@@ -127,12 +137,15 @@ class MainActivity : ComponentActivity() {
     private var opIndet by mutableStateOf(true)
 
     private var prefsVersion by mutableIntStateOf(0)
+    private var dividerPulseSeq by mutableIntStateOf(0)
 
     private companion object {
         var pendingLeft: File? = null
         var pendingRight: File? = null
         var pendingActiveRight = false
         var pendingReopenSettings = false
+        var pendingLeftSort: Pair<Int, Boolean>? = null
+        var pendingRightSort: Pair<Int, Boolean>? = null
         val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "3gp", "ts", "m2ts", "mpg", "mpeg", "vob", "ogv", "wmv", "flv", "f4v", "mpe", "m2v", "mts", "divx", "xvid", "asf", "rm", "rmvb", "mxf", "roq", "nsv", "yuv", "y4m", "ivf", "vp8", "vp9", "av1", "h264", "h265", "hevc")
         val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "wma", "aiff", "aif", "ape", "alac", "ac3", "eac3", "dts", "mka", "mid", "midi", "amr", "au", "caf", "tta", "wv", "mpc", "tak", "spx", "ra")
     }
@@ -316,17 +329,14 @@ class MainActivity : ComponentActivity() {
                             PaneColumn(
                                 pane = left,
                                 isActive = currentActive === left,
+                                onPaneTouch = { onPaneTouched(left) },
                                 modifier = Modifier.weight(1f).fillMaxHeight()
                             )
-                            Box(
-                                Modifier
-                                    .width(0.75.dp)
-                                    .fillMaxHeight()
-                                    .background(G.palette.dividerInk)
-                            )
+                            MiddlePaneDivider(pulseSeq = dividerPulseSeq)
                             PaneColumn(
                                 pane = right,
                                 isActive = currentActive === right,
+                                onPaneTouch = { onPaneTouched(right) },
                                 modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                         }
@@ -458,7 +468,7 @@ class MainActivity : ComponentActivity() {
                     history = hist,
                     bookmarks = marks,
                     onDismiss = { placesOpen = false },
-                    onOpenPath = { target -> if (panesReady) left.navigate(target) },
+                    onOpenPath = { target -> if (panesReady) active.navigate(target) },
                     onRemoveBookmark = { path ->
                         saveBookmarks(bookmarks().apply { remove(path) })
                         prefsVersion++
@@ -492,7 +502,7 @@ class MainActivity : ComponentActivity() {
                 SingleInputDialog(
                     title = "Go to folder",
                     label = "Path (e.g. /storage/emulated/0/Music)",
-                    initialValue = left.displayPath,
+                    initialValue = active.displayPath,
                     confirmLabel = "Go",
                     onDismiss = { goToDialogOpen = false },
                     onConfirm = { raw -> navigateToUserInput(raw) }
@@ -517,11 +527,17 @@ class MainActivity : ComponentActivity() {
 
             if (sortDialogOpen && panesReady) {
                 SortDialog(
-                    paneTitle = if (active === left) "Left pane" else "Right pane",
-                    initialKey = active.sortKey,
-                    initialReverse = active.sortReverse,
+                    initialLeftActive = active === left,
+                    leftKey = left.sortKey,
+                    leftReverse = left.sortReverse,
+                    rightKey = right.sortKey,
+                    rightReverse = right.sortReverse,
                     onDismiss = { sortDialogOpen = false },
-                    onApply = { k, rev -> active.setSort(k, rev) }
+                    onApply = { forLeft, k, rev ->
+                        val target = if (forLeft) left else right
+                        setActive(target)
+                        target.setSort(k, rev)
+                    }
                 )
             }
 
@@ -574,6 +590,7 @@ class MainActivity : ComponentActivity() {
                     label = "New name",
                     initialValue = f.name,
                     confirmLabel = "Rename",
+                    selectBasename = !f.isDirectory,
                     onDismiss = { renameTarget = null },
                     onConfirm = { newName -> renameEntry(f, newName) }
                 )
@@ -644,15 +661,68 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Composable
+    private fun MiddlePaneDivider(pulseSeq: Int) {
+        val pulse = remember { Animatable(0f) }
+        LaunchedEffect(pulseSeq) {
+            if (pulseSeq == 0) return@LaunchedEffect
+            if (!G.animTransitions) {
+                pulse.snapTo(0.85f)
+                delay(150L)
+                pulse.snapTo(0f)
+            } else {
+                pulse.snapTo(1f)
+                delay(65L)
+                pulse.animateTo(0f, animationSpec = tween(320, easing = FastOutSlowInEasing))
+            }
+        }
+        val lineColor = G.palette.dividerInk
+        val accentColor = G.yellow
+        Canvas(
+            modifier = Modifier
+                .width(2.dp)
+                .fillMaxHeight()
+        ) {
+            val cx = size.width * 0.5f
+            val baseW = 0.75.dp.toPx()
+            drawLine(
+                color = lineColor,
+                start = Offset(cx, 0f),
+                end = Offset(cx, size.height),
+                strokeWidth = baseW
+            )
+            val p = pulse.value
+            if (p > 0.01f) {
+                val glowStroke = baseW + 1.25.dp.toPx() * p
+                drawLine(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.Transparent,
+                            0.18f to accentColor.copy(alpha = 0.55f * p),
+                            0.50f to accentColor.copy(alpha = 0.92f * p),
+                            0.82f to accentColor.copy(alpha = 0.55f * p),
+                            1.00f to Color.Transparent
+                        )
+                    ),
+                    start = Offset(cx, 0f),
+                    end = Offset(cx, size.height),
+                    strokeWidth = glowStroke
+                )
+            }
+        }
+    }
+
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun PaneColumn(
         pane: Pane,
         isActive: Boolean,
+        onPaneTouch: () -> Unit,
         modifier: Modifier = Modifier,
     ) {
         val density = LocalDensity.current
-        val swipeDistPx = remember(density) { with(density) { 38.dp.toPx() } }
+        val swipeDistPx = remember(density) { with(density) { 40.dp.toPx() } }
+        val touchSlopPx = remember(density) { with(density) { 10.dp.toPx() } }
         val fontSp = G.fileFontSp
         val subFontSp = (fontSp - 3.5f).coerceIn(9.5f, 15f)
         val vertPad = if (G.compactRows) 4.dp else 7.dp
@@ -660,19 +730,18 @@ class MainActivity : ComponentActivity() {
 
         Column(
             modifier = modifier
-                .background(if (isActive) G.fg.copy(alpha = 0.025f) else Color.Transparent)
+                .background(if (isActive) G.fg.copy(alpha = 0.018f) else Color.Transparent)
+                .pointerInput(pane) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        onPaneTouch()
+                    }
+                }
         ) {
-            // Subtle top hairline indicating active pane without reducing pane width
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(if (isActive) G.yellow else Color.Transparent)
-            )
             LazyColumn(
                 state = pane.listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 2.dp, bottom = 92.dp)
+                contentPadding = PaddingValues(top = 3.dp, bottom = 92.dp)
             ) {
                 items(
                     items = pane.entries,
@@ -689,21 +758,27 @@ class MainActivity : ComponentActivity() {
                             .background(rowBg)
                             .pointerInput(entry.file.path, pane.isArchivePreview) {
                                 if (entry.isParent || pane.isArchivePreview) return@pointerInput
-                                var totalDx = 0f
-                                var triggered = false
-                                detectHorizontalDragGestures(
-                                    onDragStart = { totalDx = 0f; triggered = false },
-                                    onHorizontalDrag = { _, dragAmount ->
-                                        if (triggered) return@detectHorizontalDragGestures
-                                        totalDx += dragAmount
-                                        if (kotlin.math.abs(totalDx) >= swipeDistPx) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var triggered = false
+                                    var abortedForScroll = false
+                                    while (!triggered && !abortedForScroll) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: ev.changes.firstOrNull()
+                                        if (ch == null || !ch.pressed) break
+                                        val dx = ch.position.x - down.position.x
+                                        val dy = ch.position.y - down.position.y
+                                        if (abs(dy) > touchSlopPx && abs(dy) > abs(dx) * 1.15f) {
+                                            abortedForScroll = true
+                                        } else if (abs(dx) >= swipeDistPx && abs(dx) > abs(dy) * 1.35f) {
                                             triggered = true
+                                            ch.consume()
                                             setActive(pane)
-                                            if (totalDx > 0) showItemMenu(pane, entry)
+                                            if (dx > 0f) showItemMenu(pane, entry)
                                             else showSwipeInfo(pane, entry)
                                         }
                                     }
-                                )
+                                }
                             }
                             .combinedClickable(
                                 onClick = { pane.onClick(entry) },
@@ -767,11 +842,15 @@ class MainActivity : ComponentActivity() {
             mutableStateOf<Bitmap?>(if (canLoadThumb) Thumbs.cachedBitmap(entry) else null)
         }
 
-        LaunchedEffect(thumbKey, canLoadThumb, G.lowRamMode) {
-            if (canLoadThumb && bitmap == null) {
-                Thumbs.loadBitmap(context, entry, ext) { loadedBmp ->
-                    if (loadedBmp != null) bitmap = loadedBmp
+        DisposableEffect(thumbKey, canLoadThumb, G.lowRamMode) {
+            if (!canLoadThumb || bitmap != null) {
+                onDispose {}
+            } else {
+                val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+                Thumbs.loadBitmap(context, entry, ext, cancelled) { loadedBmp ->
+                    if (!cancelled.get() && loadedBmp != null) bitmap = loadedBmp
                 }
+                onDispose { cancelled.set(true) }
             }
         }
 
@@ -844,6 +923,10 @@ class MainActivity : ComponentActivity() {
         pendingLeft = null; pendingRight = null; pendingActiveRight = false
         restoreHomeSort(left)
         restoreHomeSort(right)
+        pendingLeftSort?.let { (k, rev) -> left.restoreSort(k, rev) }
+        pendingRightSort?.let { (k, rev) -> right.restoreSort(k, rev) }
+        pendingLeftSort = null
+        pendingRightSort = null
         panesReady = true
         left.load(true)
         right.load(true)
@@ -864,6 +947,8 @@ class MainActivity : ComponentActivity() {
             pendingLeft = left.dir
             pendingRight = right.dir
             pendingActiveRight = active === right
+            pendingLeftSort = left.sortKey to left.sortReverse
+            pendingRightSort = right.sortKey to right.sortReverse
         }
         Themes.select(this, th)
         settingsOpen = false
@@ -1082,7 +1167,27 @@ class MainActivity : ComponentActivity() {
     fun setActive(p: Pane) {
         if (!panesReady || activePaneState === p) return
         activePaneState = p
+        dividerPulseSeq++
         onSelectionChanged()
+    }
+
+    private fun onPaneTouched(p: Pane) {
+        if (!panesReady) return
+        dividerPulseSeq++
+        if (activePaneState !== p) {
+            activePaneState = p
+            onSelectionChanged()
+        }
+    }
+
+    fun onSortChanged(p: Pane) {
+        if (!panesReady) return
+        if (isHome(p)) {
+            getSharedPreferences("lsd", MODE_PRIVATE).edit()
+                .putInt(sortKeyPref(p), p.sortKey)
+                .putBoolean(sortRevPref(p), p.sortReverse)
+                .apply()
+        }
     }
 
     fun onPaneChanged(p: Pane) {
@@ -1288,7 +1393,7 @@ class MainActivity : ComponentActivity() {
         if (p.isNotEmpty()) {
             if (p == "~" || p.startsWith("~/")) p = rootPath + p.substring(1)
             val f = if (p.startsWith("/")) Vfs.file(p) else Vfs.file(active.dir.path.trimEnd('/') + "/" + p)
-            if (f.isDirectory) left.navigate(f) else toast("No such folder")
+            if (f.isDirectory) active.navigate(f) else toast("No such folder")
         }
     }
 
