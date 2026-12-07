@@ -2,7 +2,7 @@
 
 ## Our commitment
 
-As contributors and maintainers of Juni, we are committed to making participation in this project welcoming and respectful for everyone, regardless of experience, identity, background, or viewpoint.
+As contributors and maintainers of lsd, we are committed to making participation in this project welcoming and respectful for everyone, regardless of experience, identity, background, or viewpoint.
 
 ## Expected behavior
 
@@ -14,7 +14,7 @@ As contributors and maintainers of Juni, we are committed to making participatio
 
 ## Unacceptable behavior
 
-Harassment, discrimination, threats, sexualized attention, insults, doxxing, and sustained disruptive conduct are not acceptable in project spaces. Do not spam, impersonate maintainers, or misrepresent unofficial builds as official Juni releases.
+Harassment, discrimination, threats, sexualized attention, insults, doxxing, and sustained disruptive conduct are not acceptable in project spaces. Do not spam, impersonate maintainers, or misrepresent unofficial builds as official lsd releases.
 
 ## Maintainer response
 
