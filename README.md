@@ -18,6 +18,7 @@ The idea is simple: open two folders, then move things between them.
 - Look inside ZIP and TAR files, extract them, or make new ones.
 - Open text and code files in a small editor with syntax colours.
 - Play video, audio and online streams in the built-in mpv player styled with Liquid Glass controls (using mpv-android's core stream and decoder settings).
+- Show embedded chapters in the player: a chapter chip above the seek bar shows the current chapter and its timestamp, and tapping it opens the full chapter list so you can jump to any part (also under Player settings → Chapters).
 - Receive files that you share from other apps.
 - Show thumbnails for images, videos and APK icons. You can install an APK with one tap.
 - Browse the private Termux folder, SD cards and USB drives.

@@ -54,6 +54,8 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
     private lateinit var gestureText: TextView
     private lateinit var unlockButton: ImageView
     private lateinit var rotateButton: ImageView
+    private lateinit var chapterChip: TextView
+    private var chapters: List<ChapterItem> = emptyList()
 
     private val handler = Handler(Looper.getMainLooper())
     private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
@@ -238,7 +240,23 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         speedButton.setOnLongClickListener { chooseSpeed(); true }
         rotateButton = iconControl(R.drawable.ic_player_rotate, "Rotate to landscape", ::toggleOrientation, true)
         listOf(audioButton, subtitleButton, playButton, decoderButton, speedButton, rotateButton).forEach(buttonLine::addView)
-        controls.addView(title)
+        chapterChip = TextView(this).apply {
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Themes.cur.accent)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+            background = liquidControlChipBg(Themes.cur.accent, isPill = true)
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            visibility = View.GONE
+            contentDescription = "Chapters"
+            setOnClickListener { showChapters() }
+        }
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        titleRow.addView(chapterChip, LinearLayout.LayoutParams(-2, dp(26)).apply { marginStart = dp(6) })
+        controls.addView(titleRow)
         controls.addView(seekLine)
         controls.addView(buttonLine)
         root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
@@ -597,8 +615,92 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         MPVLib.command(arrayOf(command, uri.toString(), selection))
     }
 
+    // ---- Chapters (timestamps embedded in the video/audio/stream) ----
+    private data class ChapterItem(val index: Int, val title: String, val time: Double)
+
+    private fun readChapters(): List<ChapterItem> {
+        val count = MPVLib.getPropertyInt("chapter-list/count") ?: 0
+        val list = ArrayList<ChapterItem>(count)
+        for (i in 0 until count) {
+            val time = MPVLib.getPropertyDouble("chapter-list/$i/time") ?: continue
+            val name = MPVLib.getPropertyString("chapter-list/$i/title").orEmpty().trim()
+            list.add(ChapterItem(i, name.ifBlank { "Chapter ${i + 1}" }, time))
+        }
+        return list
+    }
+
+    private fun loadChapters() {
+        if (!::chapterChip.isInitialized || !mpvInitialized) return
+        chapters = try { readChapters() } catch (_: Throwable) { emptyList() }
+        updateChapterChip()
+    }
+
+    private fun updateChapterChip() {
+        if (!::chapterChip.isInitialized) return
+        if (chapters.isEmpty()) { chapterChip.visibility = View.GONE; return }
+        val cur = try { MPVLib.getPropertyInt("chapter") ?: -1 } catch (_: Throwable) { -1 }
+        val item = chapters.getOrNull(cur) ?: chapters.first()
+        chapterChip.text = "${timeText(item.time)} • ${item.title}"
+        chapterChip.maxWidth = (resources.displayMetrics.widthPixels * 0.55f).roundToInt()
+        chapterChip.visibility = View.VISIBLE
+    }
+
+    private fun showChapters() {
+        if (chapters.isEmpty()) loadChapters()
+        val items = chapters
+        if (items.isEmpty()) { toast("No chapters in this media"); return }
+        handler.removeCallbacks(hideControls)
+        val current = MPVLib.getPropertyInt("chapter") ?: -1
+        val th = Themes.cur
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount() = items.size
+            override fun getItem(position: Int) = items[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
+                val item = items[position]
+                val active = position == current
+                val row = LinearLayout(this@MpvPlayerActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(20), dp(13), dp(20), dp(13))
+                }
+                val name = TextView(this@MpvPlayerActivity).apply {
+                    text = item.title
+                    textSize = 15f
+                    setTextColor(if (active) th.accent else th.text)
+                    setTypeface(null, if (active) Typeface.BOLD_ITALIC else Typeface.NORMAL)
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val time = TextView(this@MpvPlayerActivity).apply {
+                    text = timeText(item.time)
+                    textSize = 14f
+                    setTextColor(if (active) th.accent else th.subtext)
+                    setTypeface(null, if (active) Typeface.BOLD_ITALIC else Typeface.NORMAL)
+                    setPadding(dp(12), 0, 0, 0)
+                }
+                row.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(time, LinearLayout.LayoutParams(-2, -2))
+                return row
+            }
+        }
+        val dlg = AlertDialog.Builder(this).setTitle("Chapters")
+            .setAdapter(adapter) { _, which ->
+                seekAbsolute(items[which].time, "absolute+exact")
+                scheduleHideControls()
+            }
+            .setNegativeButton("CLOSE", null)
+            .setOnDismissListener { scheduleHideControls() }
+            .create()
+        showLiquidDialog(dlg)
+        dlg.listView?.apply {
+            divider = null
+            setSelectionFromTop((current - 2).coerceAtLeast(0).coerceAtMost(items.size - 1), 0)
+        }
+    }
+
     private fun showSettings() {
-        val options = arrayOf("Audio track", "Subtitle track", "Add audio file", "Add subtitle file", "Audio delay", "Subtitle delay", "Playback speed", "Hardware decoder")
+        val options = arrayOf("Audio track", "Subtitle track", "Add audio file", "Add subtitle file", "Audio delay", "Subtitle delay", "Playback speed", "Hardware decoder", "Chapters")
         val dlg = AlertDialog.Builder(this).setTitle("Player settings").setItems(options) { _, which ->
             when (which) {
                 0 -> showAudioTracks()
@@ -609,6 +711,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
                 5 -> showDelayPicker("Subtitle delay", "sub-delay")
                 6 -> chooseSpeed()
                 7 -> chooseDecoder()
+                8 -> showChapters()
             }
         }.create()
         showLiquidDialog(dlg)
@@ -755,8 +858,10 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
 
     override fun eventProperty(property: String) {
         if (property == "track-list") ui { updateDecoderButton() }
+        if (property == "chapter-list") ui { loadChapters() }
     }
     override fun eventProperty(property: String, value: Long) {
+        if (property == "chapter") ui { updateChapterChip() }
         if (property == "time-pos") ui {
             if (durationSeconds > 0) {
                 if (!scrubbing) seek.progress = (value * 1000 / durationSeconds).roundToInt().coerceIn(0, 1000)
@@ -792,10 +897,10 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
 
     override fun event(eventId: Int) {
         when (eventId) {
-            MPVLib.MpvEvent.MPV_EVENT_START_FILE -> fileLoaded = false
+            MPVLib.MpvEvent.MPV_EVENT_START_FILE -> { fileLoaded = false; ui { chapters = emptyList(); updateChapterChip() } }
             MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
                 fileLoaded = true
-                ui { gestureText.visibility = View.GONE }
+                ui { gestureText.visibility = View.GONE; loadChapters() }
             }
             MPVLib.MpvEvent.MPV_EVENT_END_FILE -> if (!fileLoaded && !leaving) ui {
                 val message = if (streamUrl) "Could not open this stream." else "Could not play this file."
@@ -958,6 +1063,8 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
             MPVLib.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
             MPVLib.observeProperty("media-title", MPVLib.MpvFormat.MPV_FORMAT_STRING)
             MPVLib.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
+            MPVLib.observeProperty("chapter-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
+            MPVLib.observeProperty("chapter", MPVLib.MpvFormat.MPV_FORMAT_INT64)
             MPVLib.observeProperty("speed", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
             MPVLib.observeProperty("hwdec-current", MPVLib.MpvFormat.MPV_FORMAT_STRING)
         }
