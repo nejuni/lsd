@@ -415,10 +415,14 @@ fun LiquidSwitch(
                     val dragThreshold = viewConfiguration.touchSlop * 0.45f
 
                     try {
+                        var lastUpChange: androidx.compose.ui.input.pointer.PointerInputChange? = null
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                            if (change == null || !change.pressed) break
+                            if (change == null || !change.pressed) {
+                                lastUpChange = change
+                                break
+                            }
                             if (change.isConsumed) {
                                 cancelled = true
                                 break
@@ -470,6 +474,7 @@ fun LiquidSwitch(
                         }
 
                         if (!cancelled && currentEnabled) {
+                            lastUpChange?.consume()
                             if (!hasDragged) {
                                 val targetChecked = !currentChecked
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -730,10 +735,14 @@ fun LiquidSlider(
                         return if (isRtl) 1f - raw else raw
                     }
                     try {
+                        var lastUpChange: androidx.compose.ui.input.pointer.PointerInputChange? = null
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                            if (change == null || !change.pressed) break
+                            if (change == null || !change.pressed) {
+                                lastUpChange = change
+                                break
+                            }
                             if (abs(change.position.x - down.position.x) > viewConfiguration.touchSlop * 0.3f) {
                                 dragging = true
                             }

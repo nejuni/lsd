@@ -2,7 +2,7 @@
 
 lsd is a small, quiet file manager for Android inspired by mt-manager but its open-source. It shows two folders side by side and has a video player built in.
 
-It has 23 colour themes (**Pure Liquid** OLED dark is the default, alongside **Pure Liquid Light**, **Lsd Gruvbox**, and 20 more palettes) with Liquid Glass UI and no ads. It is written in Kotlin, the package name is
+It has 23 colour themes (**Pure Liquid** OLED dark is the default, alongside **Pure Liquid Light**, **Gruvbox**, and 20 more palettes) with Liquid Glass UI and no ads. It is written in Kotlin, the package name is
 `com.nejuni.lsd`, and it is made by [nejuni](mailto:ume@aster.cx). It runs on arm64 and armv7 phones, and it works
 with Android's 16 KB page size.
 
@@ -17,7 +17,7 @@ The idea is simple: open two folders, then move things between them.
 - Delete, rename, create files and folders, search and sort.
 - Look inside ZIP and TAR files, extract them, or make new ones.
 - Open text and code files in a small editor with syntax colours.
-- Play video, audio and online streams in the built-in mpv player (with buffered disk + RAM read-ahead cache for large streams and instant long-video seeking).
+- Play video, audio and online streams in the built-in mpv player styled with Liquid Glass controls (using mpv-android's core stream and decoder settings).
 - Receive files that you share from other apps.
 - Show thumbnails for images, videos and APK icons. You can install an APK with one tap.
 - Browse the private Termux folder, SD cards and USB drives.
@@ -32,7 +32,7 @@ stream links in the player.
 
 ### Dual-pane switching & Swipes
 
-Touching or scrolling either pane activates it immediately and flashes a subtle pulse along the center divider.
+Touching or scrolling either pane activates it immediately.
 
 | What you do | What happens |
 | --- | --- |

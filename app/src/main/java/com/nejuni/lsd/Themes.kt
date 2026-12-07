@@ -1,9 +1,7 @@
 package com.nejuni.lsd
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.fonts.Font as AndroidPlatformFont
 import android.graphics.fonts.FontFamily as AndroidPlatformFontFamily
@@ -138,7 +136,7 @@ object Themes {
             icon = c(0x1D1D1F), selected = c(0xE5E5EA), accent = c(0x007AFF), folder = c(0x007AFF),
             file = c(0x1D1D1F), dialog = c(0xFFFFFF), hint = c(0x86868B),
             kw = c(0xAF52DE), str = c(0x34C759), com = c(0x86868B), num = c(0xFF9500), fn = c(0x007AFF), op = c(0x32ADE6)),
-        T("lsd", "Lsd Gruvbox (original)", false, R.style.T_lsd,
+        T("lsd", "Gruvbox", false, R.style.T_lsd,
             header = c(0x1D2021), panel = c(0x282828), text = c(0xEBDBB2), subtext = c(0xA89984),
             icon = c(0xD5C4A1), selected = c(0x504945), accent = c(0xFABD2F), folder = c(0xFABD2F),
             file = c(0xEBDBB2), dialog = c(0x3C3836), hint = c(0x756C5F),
@@ -267,22 +265,6 @@ object Themes {
         prefs(ctx).edit().putString("theme", t.id).apply()
         cur = t
         G.palette = Palette.fromTheme(t)
-        setLauncherIcon(ctx, t)
-    }
-
-    /** Enables the launcher alias of [t] and disables all the others. */
-    private fun setLauncherIcon(ctx: Context, t: T) {
-        try {
-            val pm = ctx.packageManager
-            fun name(x: T) = ComponentName(ctx.packageName, "com.nejuni.lsd.Icon_" + x.id)
-            pm.setComponentEnabledSetting(name(t), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-            for (o in all) if (o !== t) {
-                val cn = name(o)
-                if (pm.getComponentEnabledSetting(cn) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
-                    pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-            }
-        } catch (_: Throwable) {
-        }
     }
 }
 

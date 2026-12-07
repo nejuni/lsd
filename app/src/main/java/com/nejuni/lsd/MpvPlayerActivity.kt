@@ -5,8 +5,16 @@ import android.app.AlertDialog
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.media.AudioManager
-import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,7 +25,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
@@ -115,44 +122,59 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         val rawMedia = intent.getStringExtra("media") ?: run { finish(); return }
         val media = normalizeMedia(rawMedia)
         streamUrl = media.contains("://")
-        // The CA bundle is only needed for remote media; local playback skips the copy entirely.
-        if (streamUrl) copyMpvAssets()
+        copyMpvAssets()
 
         val root = FrameLayout(this).apply { setBackgroundColor(Themes.cur.panel) }
-        player = PlayerSurface(this, streamUrl)
+        player = PlayerSurface(this)
         player.playFile(media)
         root.addView(player, FrameLayout.LayoutParams(-1, -1))
 
+        val isDark = !Themes.cur.light
         controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(3), dp(12), dp(3))
-            setBackgroundColor(((Themes.cur.header and 0xFFFFFF) or 0xB3000000.toInt()))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = liquidGlassSurface(radiusDp = 24f, strong = false)
+            elevation = dp(8).toFloat()
+            clipToOutline = true
         }
         title = TextView(this).apply {
             text = media.substringAfterLast('/').substringBefore('?').ifBlank { media }
-            textSize = 12f
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
             setTextColor(Themes.cur.text)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            setPadding(dp(6), 0, dp(6), 0)
+            setPadding(dp(6), dp(1), dp(6), dp(2))
         }
         val seekLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        elapsedLabel = TextView(this).apply { text = "00:00"; textSize = 11f; setTextColor(Themes.cur.text); setPadding(dp(4), 0, dp(8), 0) }
+        elapsedLabel = TextView(this).apply {
+            text = "00:00"
+            textSize = 11.5f
+            setTextColor(Themes.cur.subtext)
+            setPadding(dp(6), 0, dp(8), 0)
+        }
         seek = SeekBar(this).apply {
             max = 1000
-            progressTintList = android.content.res.ColorStateList.valueOf(Themes.cur.accent)
-            thumbTintList = progressTintList
-            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Themes.cur.subtext)
+            splitTrack = false
+            progressDrawable = liquidSeekTrack()
+            thumb = liquidSeekThumb()
+            thumbOffset = dp(7)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
         }
-        remainingLabel = TextView(this).apply { text = "--:--"; textSize = 11f; setTextColor(Themes.cur.text); setPadding(dp(8), 0, dp(4), 0) }
+        remainingLabel = TextView(this).apply {
+            text = "--:--"
+            textSize = 11.5f
+            setTextColor(Themes.cur.subtext)
+            setPadding(dp(8), 0, dp(6), 0)
+        }
         seekLine.addView(elapsedLabel)
-        seekLine.addView(seek, LinearLayout.LayoutParams(0, dp(24), 1f))
+        seekLine.addView(seek, LinearLayout.LayoutParams(0, dp(28), 1f))
         seekLine.addView(remainingLabel)
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onStartTrackingTouch(bar: SeekBar) { scrubbing = true; handler.removeCallbacks(hideControls) }
             override fun onStopTrackingTouch(bar: SeekBar) {
-                if (durationSeconds > 0) seekAbsolute(durationSeconds * bar.progress / 1000.0, if (streamUrl) "absolute" else "absolute+exact")
+                if (durationSeconds > 0) MPVLib.setPropertyDouble("time-pos", durationSeconds * bar.progress / 1000.0)
                 scrubbing = false
                 scheduleHideControls()
             }
@@ -165,29 +187,41 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
             }
         })
 
-        val buttonLine = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        val buttonLine = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(2), 0, dp(1))
+        }
         fun control(label: String, description: String, click: () -> Unit): TextView = TextView(this).apply {
             text = label
             contentDescription = description
-            textSize = if (label.length > 2) 12f else 18f
-            setTypeface(null, android.graphics.Typeface.NORMAL)
+            textSize = if (label.length > 2) 12f else 17f
+            setTypeface(null, Typeface.BOLD)
             setTextColor(Themes.cur.icon)
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(2), dp(12), dp(2))
+            background = liquidControlChipBg(Themes.cur.accent, isPill = true)
+            setPadding(dp(11), dp(5), dp(11), dp(5))
+            layoutParams = LinearLayout.LayoutParams(-2, dp(32)).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            }
             setOnClickListener { click() }
         }
         fun iconControl(icon: Int, description: String, click: () -> Unit, compact: Boolean = false): ImageView = ImageView(this).apply {
             setImageResource(icon)
-            imageTintList = android.content.res.ColorStateList.valueOf(Themes.cur.icon)
+            imageTintList = ColorStateList.valueOf(Themes.cur.icon)
             contentDescription = description
             scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = liquidControlChipBg(Themes.cur.accent, isPill = false)
             if (compact) {
-                // Slim bottom bar: smaller icon, shorter touch row.
-                setPadding(dp(7), dp(6), dp(7), dp(6))
-                layoutParams = LinearLayout.LayoutParams(dp(44), dp(30))
+                setPadding(dp(7), dp(5), dp(7), dp(5))
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(32)).apply {
+                    marginStart = dp(2)
+                    marginEnd = dp(2)
+                }
             } else {
-                setPadding(dp(13), dp(13), dp(13), dp(13))
-                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                setPadding(dp(11), dp(11), dp(11), dp(11))
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             }
             isClickable = true
             isFocusable = true
@@ -207,50 +241,59 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         controls.addView(title)
         controls.addView(seekLine)
         controls.addView(buttonLine)
-        root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(10)
+        })
 
         gestureText = TextView(this).apply {
-            textSize = 24f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Themes.cur.text)
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (isDark) Color.WHITE else Themes.cur.text)
             gravity = Gravity.CENTER
-            setShadowLayer(dp(4).toFloat(), 0f, 0f, android.graphics.Color.BLACK)
+            background = liquidGlassSurface(radiusDp = 20f, strong = true)
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            elevation = dp(6).toFloat()
             visibility = View.GONE
             isClickable = false
         }
-        root.addView(gestureText, FrameLayout.LayoutParams(-1, -1))
+        root.addView(gestureText, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
         topButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(2), dp(4), dp(2))
-            setBackgroundColor(((Themes.cur.header and 0xFFFFFF) or 0xB3000000.toInt()))
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            background = liquidGlassSurface(radiusDp = 24f, strong = false)
+            elevation = dp(6).toFloat()
         }
         topButtons.addView(iconControl(R.drawable.ic_player_lock, "Lock controls", ::toggleLock))
         topButtons.addView(iconControl(R.drawable.ic_player_pip, "Picture in picture", ::enterPip))
         topButtons.addView(iconControl(R.drawable.ic_player_settings, "Player settings", ::showSettings))
         root.addView(topButtons, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(8); rightMargin = dp(8)
+            topMargin = dp(8); rightMargin = dp(10)
         })
         unlockButton = iconControl(R.drawable.ic_player_unlock, "Unlock controls", ::toggleLock).apply {
             visibility = View.GONE
-            setBackgroundColor(((Themes.cur.header and 0xFFFFFF) or 0xB3000000.toInt()))
+            background = liquidGlassSurface(radiusDp = 22f, strong = false)
+            elevation = dp(6).toFloat()
         }
-        root.addView(unlockButton, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            topMargin = dp(8); rightMargin = dp(8)
+        root.addView(unlockButton, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(8); rightMargin = dp(10)
         })
 
         player.setOnTouchListener { _, event -> handleSurfaceTouch(event) }
         setContentView(root)
-        // Edge-to-edge window: keep the controls clear of the gesture/navigation bar and cutouts
-        // so the button row sits centred above the white handle instead of under it.
+        // Edge-to-edge window: float controls cleanly above gesture bar and cutouts
         root.setOnApplyWindowInsetsListener { _, ins ->
             val b = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            controls.setPadding(dp(12) + b.left, dp(3), dp(12) + b.right, dp(3) + b.bottom)
+            val clp = controls.layoutParams as FrameLayout.LayoutParams
+            clp.leftMargin = dp(12) + b.left
+            clp.rightMargin = dp(12) + b.right
+            clp.bottomMargin = dp(10) + b.bottom
+            controls.layoutParams = clp
             for (v in listOf<View>(topButtons, unlockButton)) {
                 val lp = v.layoutParams as FrameLayout.LayoutParams
-                lp.topMargin = dp(8) + b.top
-                lp.rightMargin = dp(8) + b.right
+                lp.topMargin = dp(10) + b.top
+                lp.rightMargin = dp(12) + b.right
                 v.layoutParams = lp
             }
             ins
@@ -273,7 +316,12 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
             MPVLib.addObserver(this)
             observerRegistered = true
             mpvApiReady = true
-            player.initialize(filesDir.absolutePath, cacheDir.absolutePath)
+            player.initialize(filesDir.path, cacheDir.path)
+            val audioSessionId = audioManager.generateAudioSessionId()
+            if (audioSessionId != AudioManager.ERROR) {
+                MPVLib.setPropertyInt("audiotrack-session-id", audioSessionId)
+                MPVLib.setPropertyInt("aaudio-session-id", audioSessionId)
+            }
             mpvInitialized = true
         } catch (_: Throwable) {
             AlertDialog.Builder(this)
@@ -523,7 +571,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
             }
             .setNegativeButton("CLOSE", null)
         builder.setNeutralButton(if (type == "sub") "ADD SUBTITLE" else "ADD AUDIO") { _, _ -> chooseExternalTrack(requestCode) }
-        builder.show()
+        showLiquidDialog(builder.create())
     }
 
     private fun chooseExternalTrack(requestCode: Int) {
@@ -551,7 +599,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
 
     private fun showSettings() {
         val options = arrayOf("Audio track", "Subtitle track", "Add audio file", "Add subtitle file", "Audio delay", "Subtitle delay", "Playback speed", "Hardware decoder")
-        AlertDialog.Builder(this).setTitle("Player settings").setItems(options) { _, which ->
+        val dlg = AlertDialog.Builder(this).setTitle("Player settings").setItems(options) { _, which ->
             when (which) {
                 0 -> showAudioTracks()
                 1 -> showSubtitleTracks()
@@ -562,13 +610,20 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
                 6 -> chooseSpeed()
                 7 -> chooseDecoder()
             }
-        }.show()
+        }.create()
+        showLiquidDialog(dlg)
     }
 
     private fun showDelayPicker(label: String, property: String) {
         val initial = MPVLib.getPropertyDouble(property) ?: 0.0
         val text = TextView(this).apply { textSize = 18f; gravity = Gravity.CENTER; setTextColor(Themes.cur.text); setPadding(dp(24), dp(8), dp(24), dp(8)) }
-        val slider = SeekBar(this).apply { max = 400; progress = ((initial + 10.0) * 20).roundToInt().coerceIn(0, 400); progressTintList = android.content.res.ColorStateList.valueOf(Themes.cur.accent); thumbTintList = progressTintList }
+        val slider = SeekBar(this).apply {
+            max = 400
+            progress = ((initial + 10.0) * 20).roundToInt().coerceIn(0, 400)
+            splitTrack = false
+            progressDrawable = liquidSeekTrack()
+            thumb = liquidSeekThumb()
+        }
         fun update() { text.text = String.format(java.util.Locale.US, "%+.1f s", slider.progress / 20.0 - 10.0) }
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) { update() }
@@ -577,19 +632,21 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         })
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0); addView(text); addView(slider) }
         update()
-        AlertDialog.Builder(this).setTitle(label).setView(box)
+        val dlg = AlertDialog.Builder(this).setTitle(label).setView(box)
             .setPositiveButton("APPLY") { _, _ -> MPVLib.setPropertyDouble(property, slider.progress / 20.0 - 10.0) }
-            .setNegativeButton("CANCEL", null).show()
+            .setNegativeButton("CANCEL", null).create()
+        showLiquidDialog(dlg)
     }
 
     private fun chooseSpeed() {
         val speeds = doubleArrayOf(0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
         val current = MPVLib.getPropertyDouble("speed") ?: 1.0
         val selected = speeds.indexOfFirst { abs(it - current) < 0.01 }.coerceAtLeast(0)
-        AlertDialog.Builder(this).setTitle("Playback speed")
+        val dlg = AlertDialog.Builder(this).setTitle("Playback speed")
             .setSingleChoiceItems(speeds.map { String.format(java.util.Locale.US, "%.2f×", it) }.toTypedArray(), selected) { dialog, which ->
                 MPVLib.setPropertyDouble("speed", speeds[which]); updateSpeedButton(); dialog.dismiss()
-            }.setNegativeButton("CLOSE", null).show()
+            }.setNegativeButton("CLOSE", null).create()
+        showLiquidDialog(dlg)
     }
 
     private fun cycleSpeed() {
@@ -613,12 +670,13 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         val options = decoderValues()
         val current = MPVLib.getPropertyString("hwdec") ?: "auto-safe"
         val selected = options.indexOfFirst { it.second == current }.coerceAtLeast(0)
-        AlertDialog.Builder(this).setTitle("Hardware decoder")
+        val dlg = AlertDialog.Builder(this).setTitle("Hardware decoder")
             .setSingleChoiceItems(options.map { it.first }.toTypedArray(), selected) { dialog, which ->
                 MPVLib.setPropertyString("hwdec", options[which].second)
                 updateDecoderButton(options[which].second)
                 dialog.dismiss()
-            }.setNegativeButton("CLOSE", null).show()
+            }.setNegativeButton("CLOSE", null).create()
+        showLiquidDialog(dlg)
     }
 
     private fun cycleDecoder() {
@@ -722,6 +780,10 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
         if (property == "pause") ui {
             if (::playButton.isInitialized) playButton.setImageResource(if (value) R.drawable.ic_player_play else R.drawable.ic_player_pause)
         }
+        if (property == "paused-for-cache" && streamUrl) ui {
+            if (value) showGestureText("Buffering…")
+            else if (gestureText.text == "Buffering…") gestureText.visibility = View.GONE
+        }
     }
     override fun eventProperty(property: String, value: String) {
         if (property == "media-title") ui { title.text = value }
@@ -755,14 +817,89 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
                 // Tearing mpv down can take a while; do it off the UI thread so closing is instant
                 // and the file manager underneath stays responsive.
                 val view = player
-                val streamCache = File(cacheDir, "mpv_stream_cache")
-                teardown = Thread {
-                    try { view.destroy() } catch (_: Throwable) { }
-                    try { if (streamCache.exists()) streamCache.deleteRecursively() } catch (_: Throwable) { }
-                }.also { it.start() }
+                teardown = Thread { try { view.destroy() } catch (_: Throwable) { } }.also { it.start() }
             }
         }
         super.onDestroy()
+    }
+
+    private fun liquidGlassSurface(radiusDp: Float, strong: Boolean): GradientDrawable {
+        val th = Themes.cur
+        val isDark = !th.light
+        val baseRgb = if (th.id == "pure_liquid") 0x18181B else if (th.id == "pure_liquid_light") 0xF5F5F7 else (th.dialog and 0xFFFFFF)
+        val alpha = if (strong) (if (isDark) 0xE6 else 0xF2) else {
+            val scale = (0.68f + 0.22f * G.glassLevel).coerceIn(0.55f, 0.94f)
+            (scale * 255f).roundToInt().coerceIn(130, 245)
+        }
+        val borderColor = if (isDark) Color.argb(0x36, 0xFF, 0xFF, 0xFF) else Color.argb(0x24, 0x00, 0x00, 0x00)
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp.roundToInt()).toFloat()
+            setColor((alpha shl 24) or baseRgb)
+            setStroke(dp(1), borderColor)
+        }
+    }
+
+    private fun liquidControlChipBg(accentColor: Int, isPill: Boolean): Drawable {
+        val isDark = !Themes.cur.light
+        val fillColor = if (isDark) Color.argb(0x1E, 0xFF, 0xFF, 0xFF) else Color.argb(0x12, 0x00, 0x00, 0x00)
+        val strokeColor = if (isDark) Color.argb(0x28, 0xFF, 0xFF, 0xFF) else Color.argb(0x1A, 0x00, 0x00, 0x00)
+        val radius = dp(if (isPill) 16 else 18).toFloat()
+        val base = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(fillColor)
+            setStroke(1, strokeColor)
+        }
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(Color.WHITE)
+        }
+        val rippleColor = Color.argb(0x40, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+        return RippleDrawable(ColorStateList.valueOf(rippleColor), base, mask)
+    }
+
+    private fun liquidSeekTrack(): Drawable {
+        val th = Themes.cur
+        val trackBgColor = if (!th.light) Color.argb(0x38, 0xFF, 0xFF, 0xFF) else Color.argb(0x28, 0x00, 0x00, 0x00)
+        val trackRadius = dp(3).toFloat()
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = trackRadius
+            setColor(trackBgColor)
+            setSize(-1, dp(5))
+        }
+        val fgShape = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = trackRadius
+            setColor(th.accent)
+            setSize(-1, dp(5))
+        }
+        val progress = ClipDrawable(fgShape, Gravity.START, ClipDrawable.HORIZONTAL)
+        return LayerDrawable(arrayOf(bg, progress)).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+    }
+
+    private fun liquidSeekThumb(): Drawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setSize(dp(15), dp(15))
+        setColor(Color.WHITE)
+        setStroke(dp(2), Themes.cur.accent)
+    }
+
+    private fun showLiquidDialog(dialog: AlertDialog) {
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawable(liquidGlassSurface(radiusDp = 24f, strong = true))
+            setDimAmount(if (G.allowBlur) 0.58f else 0.72f)
+        }
+        val accent = Themes.cur.accent
+        val subtle = Themes.cur.subtext
+        listOf(AlertDialog.BUTTON_POSITIVE to accent, AlertDialog.BUTTON_NEUTRAL to accent, AlertDialog.BUTTON_NEGATIVE to subtle)
+            .forEach { (btn, color) -> dialog.getButton(btn)?.setTextColor(color) }
     }
 
     private fun timeText(seconds: Double): String {
@@ -782,59 +919,43 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
-    private class PlayerSurface(context: Activity, private val stream: Boolean) : BaseMPVView(context, null) {
+    private class PlayerSurface(context: Activity) : BaseMPVView(context, null) {
         override fun initOptions() {
+            // Core options matched to mpv-android (MPVView.kt) for uniform local and stream playback.
             MPVLib.setOptionString("config", "no")
             MPVLib.setOptionString("profile", "fast")
+            setVo("gpu")
+            val refreshRate = androidx.core.content.ContextCompat.getDisplayOrDefault(context).mode.refreshRate
+            MPVLib.setOptionString("display-fps-override", refreshRate.toString())
+            MPVLib.setOptionString("video-sync", "audio")
             MPVLib.setOptionString("gpu-context", "android")
             MPVLib.setOptionString("opengl-es", "yes")
-            // MediaCodec zero-copy first (no extra frame copies, lowest CPU and RAM), then
-            // MediaCodec copy mode, then software. Only codecs MediaCodec really handles are tried.
             MPVLib.setOptionString("hwdec", "mediacodec,mediacodec-copy")
             MPVLib.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
-            MPVLib.setOptionString("ao", "audiotrack")
+            MPVLib.setOptionString("ao", "audiotrack,opensles")
             MPVLib.setOptionString("audio-set-media-role", "yes")
+            MPVLib.setOptionString("tls-verify", "yes")
+            MPVLib.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
+            MPVLib.setOptionString("flatten-editions", "yes")
+            val cacheMegs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) 64 else 32
+            MPVLib.setOptionString("demuxer-max-bytes", "${cacheMegs * 1024 * 1024}")
+            MPVLib.setOptionString("demuxer-max-back-bytes", "${cacheMegs * 1024 * 1024}")
             // The app draws its own controls: nothing for mpv to render, script or bind.
             MPVLib.setOptionString("osc", "no")
             MPVLib.setOptionString("osd-level", "0")
             MPVLib.setOptionString("load-scripts", "no")
             MPVLib.setOptionString("ytdl", "no")
             MPVLib.setOptionString("input-default-bindings", "no")
-            if (stream) {
-                val streamCache = File(context.cacheDir, "mpv_stream_cache").apply { mkdirs() }
-                val lowRam = G.lowRamMode
-                MPVLib.setOptionString("cache", "yes")
-                MPVLib.setOptionString("cache-on-disk", "yes")
-                MPVLib.setOptionString("demuxer-cache-dir", streamCache.absolutePath)
-                MPVLib.setOptionString("demuxer-max-bytes", if (lowRam) "134217728" else "536870912")
-                MPVLib.setOptionString("demuxer-max-back-bytes", if (lowRam) "67108864" else "268435456")
-                MPVLib.setOptionString("cache-secs", "600")
-                MPVLib.setOptionString("demuxer-readahead-secs", "180")
-                MPVLib.setOptionString("force-seekable", "yes")
-                MPVLib.setOptionString("hr-seek", "yes")
-                MPVLib.setOptionString("hr-seek-framedrop", "yes")
-                MPVLib.setOptionString("cache-pause", "yes")
-                MPVLib.setOptionString("cache-pause-initial", "no")
-                MPVLib.setOptionString("cache-pause-wait", "2")
-                MPVLib.setOptionString("network-timeout", "30")
-                MPVLib.setOptionString(
-                    "stream-lavf-o",
-                    "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=4,rw_timeout=15000000,multiple_requests=1"
-                )
-                MPVLib.setOptionString("tls-verify", "yes")
-                MPVLib.setOptionString("tls-ca-file", "${context.filesDir.absolutePath}/cacert.pem")
-            } else {
-                // Local files are cheap to re-read, so a smaller buffer is enough (less RAM than before).
-                MPVLib.setOptionString("demuxer-max-bytes", "33554432")
-                MPVLib.setOptionString("demuxer-max-back-bytes", "8388608")
-            }
         }
-        override fun postInitOptions() { }
+        override fun postInitOptions() {
+            MPVLib.setOptionString("save-position-on-quit", "no")
+        }
         override fun observeProperties() {
-            // Match the observer format used by the first working player build.
+            // Match the observer format used by mpv-android and the first working player build.
             MPVLib.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_INT64)
             MPVLib.observeProperty("duration/full", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
             MPVLib.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
+            MPVLib.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
             MPVLib.observeProperty("media-title", MPVLib.MpvFormat.MPV_FORMAT_STRING)
             MPVLib.observeProperty("track-list", MPVLib.MpvFormat.MPV_FORMAT_NONE)
             MPVLib.observeProperty("speed", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)

@@ -687,7 +687,6 @@ internal fun SettingsSheet(
                             }
                         )
                     }
-                    LiquidSectionFooter("Pure Liquid is the default theme on fresh launch. Your 22 additional palettes, home-screen icon switcher, MPV media player, and dual-pane tools stay unchanged.")
                 }
 
                 Spacer(Modifier.height(24.dp))

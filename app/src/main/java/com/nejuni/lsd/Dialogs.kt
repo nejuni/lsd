@@ -729,7 +729,12 @@ internal fun SortDialog(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth().clickable { reverse = !reverse }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable { val next = !reverse; reverse = next }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
                 Text("Reverse order", color = G.fg, fontSize = 15.sp)
                 Text(orderHint, color = G.fg4, fontSize = 11.5.sp)

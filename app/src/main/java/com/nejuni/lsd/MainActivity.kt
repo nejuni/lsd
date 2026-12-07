@@ -24,10 +24,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -64,7 +60,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,7 +69,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -89,7 +83,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.math.abs
 
@@ -137,7 +130,6 @@ class MainActivity : ComponentActivity() {
     private var opIndet by mutableStateOf(true)
 
     private var prefsVersion by mutableIntStateOf(0)
-    private var dividerPulseSeq by mutableIntStateOf(0)
 
     private companion object {
         var pendingLeft: File? = null
@@ -332,7 +324,12 @@ class MainActivity : ComponentActivity() {
                                 onPaneTouch = { onPaneTouched(left) },
                                 modifier = Modifier.weight(1f).fillMaxHeight()
                             )
-                            MiddlePaneDivider(pulseSeq = dividerPulseSeq)
+                            Box(
+                                Modifier
+                                    .width(0.75.dp)
+                                    .fillMaxHeight()
+                                    .background(G.palette.dividerInk)
+                            )
                             PaneColumn(
                                 pane = right,
                                 isActive = currentActive === right,
@@ -657,57 +654,6 @@ class MainActivity : ComponentActivity() {
                     Spacer(Modifier.height(12.dp))
                     LiquidProgress(0.5f, indeterminate = true, modifier = Modifier.fillMaxWidth())
                 }
-            }
-        }
-    }
-
-    @Composable
-    private fun MiddlePaneDivider(pulseSeq: Int) {
-        val pulse = remember { Animatable(0f) }
-        LaunchedEffect(pulseSeq) {
-            if (pulseSeq == 0) return@LaunchedEffect
-            if (!G.animTransitions) {
-                pulse.snapTo(0.85f)
-                delay(150L)
-                pulse.snapTo(0f)
-            } else {
-                pulse.snapTo(1f)
-                delay(65L)
-                pulse.animateTo(0f, animationSpec = tween(320, easing = FastOutSlowInEasing))
-            }
-        }
-        val lineColor = G.palette.dividerInk
-        val accentColor = G.yellow
-        Canvas(
-            modifier = Modifier
-                .width(2.dp)
-                .fillMaxHeight()
-        ) {
-            val cx = size.width * 0.5f
-            val baseW = 0.75.dp.toPx()
-            drawLine(
-                color = lineColor,
-                start = Offset(cx, 0f),
-                end = Offset(cx, size.height),
-                strokeWidth = baseW
-            )
-            val p = pulse.value
-            if (p > 0.01f) {
-                val glowStroke = baseW + 1.25.dp.toPx() * p
-                drawLine(
-                    brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.00f to Color.Transparent,
-                            0.18f to accentColor.copy(alpha = 0.55f * p),
-                            0.50f to accentColor.copy(alpha = 0.92f * p),
-                            0.82f to accentColor.copy(alpha = 0.55f * p),
-                            1.00f to Color.Transparent
-                        )
-                    ),
-                    start = Offset(cx, 0f),
-                    end = Offset(cx, size.height),
-                    strokeWidth = glowStroke
-                )
             }
         }
     }
@@ -1167,17 +1113,13 @@ class MainActivity : ComponentActivity() {
     fun setActive(p: Pane) {
         if (!panesReady || activePaneState === p) return
         activePaneState = p
-        dividerPulseSeq++
         onSelectionChanged()
     }
 
     private fun onPaneTouched(p: Pane) {
-        if (!panesReady) return
-        dividerPulseSeq++
-        if (activePaneState !== p) {
-            activePaneState = p
-            onSelectionChanged()
-        }
+        if (!panesReady || activePaneState === p) return
+        activePaneState = p
+        onSelectionChanged()
     }
 
     fun onSortChanged(p: Pane) {
