@@ -219,18 +219,20 @@ internal fun StorageDrawerOverlay(
                         onDismiss()
                     }
                 }
-                val privSub = when (RootManager.activeBackendState) {
-                    ActiveBackend.ROOT -> "Root active (UID ${RootManager.activeUidState})"
-                    ActiveBackend.SHIZUKU -> "Shizuku active (UID ${RootManager.activeUidState})"
-                    ActiveBackend.NONE -> if (RootManager.strategyState == RootStrategy.NEVER) "Disabled in Settings" else "Auto Root / Shizuku"
-                }
-                SheetRow(Icons.Rounded.AdminPanelSettings, "Root directory", "/ · $privSub", tint = G.red) {
-                    onNavigate(Vfs.file("/"))
-                    onDismiss()
-                }
-                SheetRow(Icons.Rounded.Android, "Android/data", "App data via Root or Shizuku", tint = G.green) {
-                    onNavigate(Vfs.file("$rootPath/Android/data"))
-                    onDismiss()
+                if (RootManager.enabledState) {
+                    val privSub = when (RootManager.activeBackendState) {
+                        ActiveBackend.ROOT -> "Root active (UID ${RootManager.activeUidState})"
+                        ActiveBackend.SHIZUKU -> "Shizuku active (UID ${RootManager.activeUidState})"
+                        ActiveBackend.NONE -> if (RootManager.strategyState == RootStrategy.NEVER) "Disabled in Settings" else "Auto Root / Shizuku"
+                    }
+                    SheetRow(Icons.Rounded.AdminPanelSettings, "Root directory", "/ · $privSub", tint = G.red) {
+                        onNavigate(Vfs.file("/"))
+                        onDismiss()
+                    }
+                    SheetRow(Icons.Rounded.Android, "Android/data", "App data via Root or Shizuku", tint = G.green) {
+                        onNavigate(Vfs.file("$rootPath/Android/data"))
+                        onDismiss()
+                    }
                 }
                 storageShortcuts.forEach { path ->
                     SheetRow(Icons.Rounded.FolderOpen, path.substringAfterLast('/').ifBlank { path }, path, tint = G.blue) {
@@ -605,7 +607,7 @@ internal fun PropertiesDialog(
                 PropRow("Modified", fmtDateFull(stat?.modified?.takeIf { it > 0L } ?: f.lastModified())) { copyVal(it) }
                 PropRow("Permissions", stat?.takeIf { it.mode != 0 }?.let { permString(it.mode) } ?: "?") {
                     val mode = stat?.mode ?: 0
-                    if (mode != 0 && f !is SafFile) chmodTarget = f to mode else copyVal(it)
+                    if (RootManager.enabledState && mode != 0 && f !is SafFile) chmodTarget = f to mode else copyVal(it)
                 }
                 PropRow("Owner", stat?.takeIf { it.uid >= 0 }?.let { uidName(it.uid) } ?: "?") { copyVal(it) }
                 PropRow("Group", stat?.takeIf { it.gid >= 0 }?.let { gidName(it.gid) } ?: "?") { copyVal(it) }
@@ -617,7 +619,7 @@ internal fun PropertiesDialog(
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 val curMode = stat?.mode ?: 0
-                if (curMode != 0 && f !is SafFile) {
+                if (RootManager.enabledState && curMode != 0 && f !is SafFile) {
                     GlassPillButton("chmod", { chmodTarget = f to curMode }, color = G.purple)
                 }
                 GlassPillButton("More", { showMoreTarget = f }, color = G.aqua)

@@ -513,6 +513,7 @@ open class RootFsBinder : IRootFs.Stub() {
  */
 object RootManager {
     private const val TIMEOUT_MS = 12_000L
+    private const val PREF_ENABLED = "rootShizukuEnabled"
     private const val PREF_STRATEGY = "rootStrategy"
     private const val PREF_BACKEND = "privilegeBackend"
 
@@ -528,6 +529,8 @@ object RootManager {
     @Volatile private var activeConnection: ServiceConnection? = null
     @Volatile private var activeShizukuArgs: Shizuku.UserServiceArgs? = null
 
+    var enabledState by mutableStateOf(false)
+        private set
     var strategyState by mutableStateOf(RootStrategy.AUTOMATIC)
         private set
     var backendPrefState by mutableStateOf(PrivilegeBackend.AUTO_ROOT_FIRST)
@@ -567,6 +570,7 @@ object RootManager {
         appCtx = app
         packageNameCache = app.packageName
         val prefs = app.getSharedPreferences("lsd", Context.MODE_PRIVATE)
+        enabledState = prefs.getBoolean(PREF_ENABLED, false)
         strategyState = RootStrategy.fromKey(prefs.getString(PREF_STRATEGY, RootStrategy.AUTOMATIC.key))
         backendPrefState = PrivilegeBackend.fromKey(prefs.getString(PREF_BACKEND, PrivilegeBackend.AUTO_ROOT_FIRST.key))
         if (!listenersRegistered) {
@@ -577,6 +581,12 @@ object RootManager {
             }
         }
         updateShizukuStates()
+    }
+
+    fun setEnabled(ctx: Context, enabled: Boolean) {
+        enabledState = enabled
+        ctx.getSharedPreferences("lsd", Context.MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, enabled).apply()
+        if (!enabled) disconnect()
     }
 
     fun setStrategy(ctx: Context, next: RootStrategy) {
@@ -683,6 +693,7 @@ object RootManager {
      * Mirrors MaterialFiles LinuxPath.isRootRequired for Android 11+ scoped storage and OS paths.
      */
     fun shouldUsePrivileged(path: String): Boolean {
+        if (!enabledState) return false
         val strategy = strategyState
         if (strategy == RootStrategy.NEVER) return false
         if (strategy == RootStrategy.ALWAYS) return true

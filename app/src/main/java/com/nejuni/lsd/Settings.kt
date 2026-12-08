@@ -632,10 +632,12 @@ internal fun SettingsSheet(
                     val strategy = RootManager.strategyState
                     val backendPref = RootManager.backendPrefState
 
-                    val statusBadge = when (activeBackend) {
-                        ActiveBackend.ROOT -> "Root UID $activeUid"
-                        ActiveBackend.SHIZUKU -> "Shizuku UID $activeUid"
-                        ActiveBackend.NONE -> when {
+                    val rootEnabled = RootManager.enabledState
+                    val statusBadge = when {
+                        !rootEnabled -> "Off"
+                        activeBackend == ActiveBackend.ROOT -> "Root UID $activeUid"
+                        activeBackend == ActiveBackend.SHIZUKU -> "Shizuku UID $activeUid"
+                        else -> when {
                             suAvailable && shizukuGranted -> "Root + Shizuku ready"
                             suAvailable -> "su available"
                             shizukuGranted -> "Shizuku authorized"
@@ -644,9 +646,20 @@ internal fun SettingsSheet(
                         }
                     }
 
-                    LiquidSectionTitle("Root & Shizuku", trailing = statusBadge, trailingColor = if (activeBackend != ActiveBackend.NONE) G.green else G.fg4)
+                    LiquidSectionTitle("Root & Shizuku", trailing = statusBadge, trailingColor = if (rootEnabled && activeBackend != ActiveBackend.NONE) G.green else G.fg4)
                     LiquidSettingsCard {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LiquidToggleRow(
+                            icon = Icons.Rounded.AdminPanelSettings,
+                            iconTint = G.red,
+                            title = "Enable Root & Shizuku",
+                            subtitle = "Show Root / Android/data shortcuts, chmod, and elevated access",
+                            checked = rootEnabled
+                        ) {
+                            RootManager.setEnabled(ctx, it)
+                        }
+                        if (rootEnabled) {
+                            LiquidDivider()
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Elevation strategy", color = G.fg, fontSize = 15.5.sp)
                             Text(
                                 "Automatic elevates on /, /data, /system, and Android/data while keeping normal storage fast.",
@@ -764,6 +777,7 @@ internal fun SettingsSheet(
                                 }
                             }
                         )
+                        }
                     }
                 }
 
