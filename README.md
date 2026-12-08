@@ -35,9 +35,9 @@ It uses a Liquid Glass design with **Pure Liquid** (OLED dark) as the default, p
 - Text and code editor with syntax colors, find and replace, and line numbers
 - Built-in mpv player for video, audio and online streams, with chapters and gestures
 - Thumbnails for images, videos and APK icons, with one-tap APK install
-- Browse the private Termux folder, SD cards and USB drives
+- Browse Root (`/`), Shizuku (`Android/data`, `/data`, `/system`), private Termux folder, SD cards and USB drives
 - Receive files shared from other apps
-- File information with permissions, owner and MD5, SHA-1 and SHA-256 checksums
+- File information with POSIX permissions (`chmod`), owner/group and MD5, SHA-1 and SHA-256 checksums
 - 23 themes, adjustable glass effect, and an option to turn off animations to save battery
 
 ## Basics

@@ -117,6 +117,12 @@ class Pane(
 
     // ---------- sort / search ----------
 
+    fun refreshPrivilege() {
+        dir = Vfs.file(dir.path)
+        archiveLocation?.let { archiveLocation = it.copy(archive = Vfs.file(it.archive.path)) }
+        load()
+    }
+
     fun setSort(key: Int, reverse: Boolean) {
         sortKey = key.coerceIn(FileOps.SORT_NAME, FileOps.SORT_TYPE)
         sortReverse = reverse
@@ -173,11 +179,12 @@ class Pane(
     }
 
     fun navigate(target: File) {
+        val next = if (target is SafFile || target is PrivilegedFile) target else Vfs.file(target.path)
         searchQuery = null
-        if (archiveLocation != null || target.path != dir.path) {
+        if (archiveLocation != null || next.path != dir.path) {
             back.add(locationState())
             fwd.clear()
-            dir = target
+            dir = next
             archiveLocation = null
             if (selected.isNotEmpty()) {
                 selected.clear()

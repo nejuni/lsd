@@ -254,7 +254,12 @@ class MainActivity : ComponentActivity() {
                         LiquidCircleButton(
                             icon = Icons.Rounded.Menu,
                             contentDescription = "Menu",
-                            onClick = { if (panesReady) drawerOpen = true },
+                            onClick = {
+                                if (panesReady) {
+                                    drawerOpen = true
+                                    RootManager.refreshStatusAsync()
+                                }
+                            },
                             size = 38.dp,
                             iconSize = 20.dp
                         )
@@ -442,6 +447,11 @@ class MainActivity : ComponentActivity() {
                     onClearHistory = { saveHistory(emptyList()); prefsVersion++ },
                     onClearBookmarks = { saveBookmarks(emptyList()); prefsVersion++ },
                     onClearThumbs = { Thumbs.clear() },
+                    onPrivilegeChanged = {
+                        left.refreshPrivilege()
+                        right.refreshPrivilege()
+                        prefsVersion++
+                    },
                     onToast = ::toast
                 )
             }
@@ -577,7 +587,13 @@ class MainActivity : ComponentActivity() {
                 PropertiesDialog(
                     targets = targets,
                     onDismiss = { propsTargets = null },
-                    onToast = ::toast
+                    onToast = ::toast,
+                    onChanged = {
+                        if (panesReady) {
+                            left.load()
+                            right.load()
+                        }
+                    }
                 )
             }
 
@@ -1264,19 +1280,21 @@ class MainActivity : ComponentActivity() {
             return
         }
         val target = Vfs.child(parent, name)
-        if (target.exists() && !name.equals(f.name, ignoreCase = true)) {
-            toast("Already exists: $name")
-            return
-        }
-        if (f.renameTo(target)) {
-            toast("Renamed to $name")
-        } else {
-            toast("Can't rename")
-        }
-        if (panesReady) {
-            active.clearSelection()
-            left.load()
-            right.load()
+        Bg.io.execute {
+            val conflict = target.exists() && !name.equals(f.name, ignoreCase = true)
+            val renamed = if (conflict) false else f.renameTo(target)
+            runOnUiThread {
+                when {
+                    conflict -> toast("Already exists: $name")
+                    renamed -> toast("Renamed to $name")
+                    else -> toast("Can't rename")
+                }
+                if (panesReady) {
+                    active.clearSelection()
+                    left.load()
+                    right.load()
+                }
+            }
         }
     }
 
@@ -1311,23 +1329,30 @@ class MainActivity : ComponentActivity() {
             return
         }
         val target = Vfs.child(parent, rel)
-        if (target.exists()) {
-            toast("Already exists: $rel")
-            return
-        }
-        try {
-            if (isDir) {
-                if (!target.mkdirs()) throw java.io.IOException("mkdirs failed")
-            } else {
-                target.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) throw java.io.IOException("mkdirs failed") }
-                if (!target.createNewFile()) throw java.io.IOException("create failed")
+        Bg.io.execute {
+            val status = try {
+                if (target.exists()) {
+                    "Already exists: $rel"
+                } else {
+                    if (isDir) {
+                        if (!target.mkdirs()) throw java.io.IOException("mkdirs failed")
+                    } else {
+                        target.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) throw java.io.IOException("mkdirs failed") }
+                        if (!target.createNewFile()) throw java.io.IOException("create failed")
+                    }
+                    (if (isDir) "Folder created: " else "File created: ") + rel
+                }
+            } catch (ex: Exception) {
+                "Can't create: ${ex.message}"
             }
-            toast((if (isDir) "Folder created: " else "File created: ") + rel)
-        } catch (ex: Exception) {
-            toast("Can't create: ${ex.message}")
+            runOnUiThread {
+                toast(status)
+                if (panesReady) {
+                    left.load()
+                    right.load()
+                }
+            }
         }
-        left.load()
-        right.load()
     }
 
     private fun navigateToUserInput(raw: String) {
@@ -1335,7 +1360,12 @@ class MainActivity : ComponentActivity() {
         if (p.isNotEmpty()) {
             if (p == "~" || p.startsWith("~/")) p = rootPath + p.substring(1)
             val f = if (p.startsWith("/")) Vfs.file(p) else Vfs.file(active.dir.path.trimEnd('/') + "/" + p)
-            if (f.isDirectory) active.navigate(f) else toast("No such folder")
+            Bg.io.execute {
+                val ok = f.isDirectory
+                runOnUiThread {
+                    if (ok && panesReady) active.navigate(f) else toast("No such folder")
+                }
+            }
         }
     }
 
@@ -1351,7 +1381,7 @@ class MainActivity : ComponentActivity() {
         val saved = getSharedPreferences("lsd", MODE_PRIVATE).getString(if (isLeft) "homeLeft" else "homeRight", null)
         if (saved != null) {
             val f = Vfs.file(saved)
-            if (f.isDirectory) return f
+            if (f is PrivilegedFile || f.isDirectory) return f
         }
         return Environment.getExternalStorageDirectory()
     }
@@ -1401,6 +1431,16 @@ class MainActivity : ComponentActivity() {
                 toast("Media in the Termux folder can't be played. Copy it to shared storage first.")
                 return
             }
+            if (f is PrivilegedFile && !File(f.path).canRead()) {
+                toast("Preparing ${f.name}…")
+                Bg.io.execute {
+                    val staged = runCatching { Vfs.stageReadableFile(this, f) }.getOrNull()
+                    runOnUiThread {
+                        if (staged == null) toast("Can't read this file") else openMpv(staged.path)
+                    }
+                }
+                return
+            }
             openMpv(f.path)
             return
         }
@@ -1414,15 +1454,15 @@ class MainActivity : ComponentActivity() {
         }
         if (CodeEditorActivity.supports(f)) {
             if (CodeEditorActivity.isGenericTextCandidate(f)) {
-                if (f.length() > CodeEditorActivity.MAX_EDIT_BYTES) { openWithSystem(f); return }
+                if (f.length() > CodeEditorActivity.MAX_EDIT_BYTES) { openWithChooser(f); return }
                 genericTextTarget = f
                 return
             }
             startActivity(Intent(this, CodeEditorActivity::class.java).putExtra("path", f.path))
             return
         }
-        if (f is SafFile) {
-            openTermuxFile(f)
+        if (f is SafFile || (f is PrivilegedFile && !File(f.path).canRead())) {
+            openStagedFile(f)
             return
         }
         openWithSystem(f)
@@ -1437,7 +1477,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openTermuxFile(f: SafFile, chooser: Boolean = false) {
+    private fun openStagedFile(f: File, chooser: Boolean = false) {
         toast("Preparing ${f.name}…")
         Thread {
             val copy: File? = try {
@@ -1459,7 +1499,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openWithChooser(f: File) {
-        if (f is SafFile) openTermuxFile(f, chooser = true) else openWithSystem(f, chooser = true)
+        if (f is SafFile || (f is PrivilegedFile && !File(f.path).canRead())) {
+            openStagedFile(f, chooser = true)
+        } else {
+            openWithSystem(f, chooser = true)
+        }
     }
 
     private fun openWithSystem(f: File, chooser: Boolean = false) {

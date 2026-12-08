@@ -184,7 +184,7 @@ class CodeEditorActivity : Activity() {
         file = Vfs.file(tabs[activeTab].path)
         languageOverride = intent.getStringExtra("syntax") ?: getSharedPreferences("editor", MODE_PRIVATE).getString("syntax:${file.absolutePath}", null)
         softWrap = getSharedPreferences("editor", MODE_PRIVATE).getBoolean("softWrap", true)
-        if (!file.isFile || file.length() > MAX_EDIT_BYTES) {
+        if (file !is PrivilegedFile && (!file.isFile || file.length() > MAX_EDIT_BYTES)) {
             Toast.makeText(this, "File is missing or larger than 1 MB", Toast.LENGTH_LONG).show()
             finish()
             return
@@ -205,7 +205,8 @@ class CodeEditorActivity : Activity() {
                 if (path.isBlank() || tabs.any { it.path == path }) continue
                 val draft = item.optBoolean("draft")
                 if (draft && (!path.startsWith(draftRoot) || !File(path).isFile)) continue
-                if (!draft && !runCatching { Vfs.file(path).isFile }.getOrDefault(false)) continue
+                val restoredFile = if (draft) null else runCatching { Vfs.file(path) }.getOrNull()
+                if (!draft && restoredFile !is PrivilegedFile && !runCatching { restoredFile?.isFile == true }.getOrDefault(false)) continue
                 val buffer = item.optString("bufferPath").ifBlank { if (draft) path else cachePathFor(path) }
                 tabs.add(EditorTab(path, item.optString("title", File(path).name), item.optInt("cursor", 0), draft, item.optString("originDir"), buffer))
             }
@@ -424,16 +425,29 @@ class CodeEditorActivity : Activity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val name = input.text.toString().trim()
                 val dir = Vfs.file(tabs[activeTab].originDir.ifBlank { file.parent.orEmpty() })
-                if (name.isBlank() || name in setOf(".", "..") || name.contains('/') || name.contains('\\') || !dir.isDirectory) {
+                if (name.isBlank() || name in setOf(".", "..") || name.contains('/') || name.contains('\\')) {
                     Toast.makeText(this, "Enter a valid filename", Toast.LENGTH_SHORT).show(); return@setOnClickListener
                 }
                 val target = Vfs.child(dir, name)
-                if (target.exists()) { Toast.makeText(this, "File already exists", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
                 val content = editor.text.toString()
                 tabSwitchPending = true
                 io.execute {
-                    val ok = try { Vfs.openOut(target).bufferedWriter(Charsets.UTF_8).use { it.write(content) }; true } catch (_: Throwable) { false }
+                    val invalidDir = !dir.isDirectory
+                    val exists = !invalidDir && target.exists()
+                    val ok = if (invalidDir || exists) false else try {
+                        Vfs.openOut(target).bufferedWriter(Charsets.UTF_8).use { it.write(content) }; true
+                    } catch (_: Throwable) { false }
                     runOnUiThread {
+                        if (invalidDir) {
+                            Toast.makeText(this, "Target folder unavailable", Toast.LENGTH_SHORT).show()
+                            tabSwitchPending = false
+                            return@runOnUiThread
+                        }
+                        if (exists) {
+                            Toast.makeText(this, "File already exists", Toast.LENGTH_SHORT).show()
+                            tabSwitchPending = false
+                            return@runOnUiThread
+                        }
                         if (ok) {
                             val tab = tabs[activeTab]
                             if (tab.draft) File(tab.path).delete()
@@ -1501,6 +1515,7 @@ class CodeEditorActivity : Activity() {
         loadingTab.bufferPath = cacheFile.absolutePath
         io.execute {
             val result = try {
+                if (!loadingFile.isFile || loadingFile.length() > MAX_EDIT_BYTES) throw java.io.IOException("Too large or missing")
                 val source = Vfs.openIn(loadingFile).use { it.readBytes().toString(Charsets.UTF_8) }
                 val working = if (cacheFile.isFile) cacheFile.readText(Charsets.UTF_8) else source
                 Pair(source, working)

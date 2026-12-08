@@ -9,3 +9,11 @@
 # The mpv JNI layer looks up this object and its event callbacks by their JVM names.
 -keep class is.xyz.mpv.MPVLib { *; }
 -keep class com.nejuni.lsd.MpvPlayerActivity { *; }
+-keep class com.nejuni.lsd.IRootFs** { *; }
+-keep class com.nejuni.lsd.RootFsBinder { *; }
+-keep class com.nejuni.lsd.LibSuFsService { *; }
+-keep class com.nejuni.lsd.LibSuShellInitializer { *; }
+-keep class com.nejuni.lsd.ShizukuFsService { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class com.topjohnwu.superuser.** { *; }
+-dontwarn rikka.shizuku.**

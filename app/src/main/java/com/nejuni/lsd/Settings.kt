@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
@@ -97,9 +99,11 @@ internal fun SettingsSheet(
     onClearHistory: () -> Unit,
     onClearBookmarks: () -> Unit,
     onClearThumbs: () -> Unit,
+    onPrivilegeChanged: () -> Unit = {},
     onToast: (String) -> Unit,
 ) {
     BackHandler { onClose() }
+    LaunchedEffect(Unit) { RootManager.refreshStatusAsync() }
     val context = LocalContext.current
     val palette = G.palette
     val canvasBg = if (palette.isPureLiquid) palette.bg0H else palette.bg0
@@ -615,6 +619,151 @@ internal fun SettingsSheet(
                                 onClick = { onRemoveStorageShortcut(shortcut) }
                             )
                         }
+                    }
+                }
+
+                // ---- Section 3B: ROOT & SHIZUKU ----
+                Column {
+                    val activeBackend = RootManager.activeBackendState
+                    val activeUid = RootManager.activeUidState
+                    val shizukuRunning = RootManager.shizukuRunningState
+                    val shizukuGranted = RootManager.shizukuGrantedState
+                    val suAvailable = RootManager.suAvailableState
+                    val strategy = RootManager.strategyState
+                    val backendPref = RootManager.backendPrefState
+
+                    val statusBadge = when (activeBackend) {
+                        ActiveBackend.ROOT -> "Root UID $activeUid"
+                        ActiveBackend.SHIZUKU -> "Shizuku UID $activeUid"
+                        ActiveBackend.NONE -> when {
+                            suAvailable && shizukuGranted -> "Root + Shizuku ready"
+                            suAvailable -> "su available"
+                            shizukuGranted -> "Shizuku authorized"
+                            shizukuRunning -> "Shizuku needs permission"
+                            else -> "Standard"
+                        }
+                    }
+
+                    LiquidSectionTitle("Root & Shizuku", trailing = statusBadge, trailingColor = if (activeBackend != ActiveBackend.NONE) G.green else G.fg4)
+                    LiquidSettingsCard {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Elevation strategy", color = G.fg, fontSize = 15.5.sp)
+                            Text(
+                                "Automatic elevates on /, /data, /system, and Android/data while keeping normal storage fast.",
+                                color = G.fg4,
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RootStrategy.entries.forEach { st ->
+                                    val selected = strategy == st
+                                    val accent = if (selected) G.yellow else G.fg4
+                                    Box(
+                                        Modifier.clip(Glass.pill)
+                                            .background(G.pillBg(accent, active = selected))
+                                            .border(0.9.dp, G.pillBorder(accent, active = selected), Glass.pill)
+                                            .clickable {
+                                                RootManager.setStrategy(context, st)
+                                                onPrivilegeChanged()
+                                                onToast("Strategy: ${st.label}")
+                                            }
+                                            .padding(horizontal = 13.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            st.label,
+                                            color = G.pillText(accent, active = selected),
+                                            fontSize = 13.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        LiquidSettingsDivider()
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Backend priority", color = G.fg, fontSize = 15.5.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PrivilegeBackend.entries.forEach { bp ->
+                                    val selected = backendPref == bp
+                                    val accent = if (selected) G.aqua else G.fg4
+                                    Box(
+                                        Modifier.clip(Glass.pill)
+                                            .background(G.pillBg(accent, active = selected))
+                                            .border(0.9.dp, G.pillBorder(accent, active = selected), Glass.pill)
+                                            .clickable {
+                                                RootManager.setBackendPref(context, bp)
+                                                onPrivilegeChanged()
+                                                onToast("Backend: ${bp.label}")
+                                            }
+                                            .padding(horizontal = 13.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            bp.label,
+                                            color = G.pillText(accent, active = selected),
+                                            fontSize = 13.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        LiquidSettingsDivider(indented = true)
+                        LiquidSettingsRow(
+                            icon = Icons.Rounded.AdminPanelSettings,
+                            iconTint = G.red,
+                            title = if (activeBackend != ActiveBackend.NONE) "Reconnect elevated service" else "Test Root / Shizuku connection",
+                            subtitle = if (activeBackend != ActiveBackend.NONE) "${activeBackend.label} · UID $activeUid" else if (suAvailable) "su binary detected — tap to verify root mount access" else "Checks Root (libsu) or Shizuku daemon",
+                            onClick = {
+                                Bg.io.execute {
+                                    RootManager.disconnect()
+                                    val (bk, uid) = RootManager.testOrConnect()
+                                    Bg.main.post {
+                                        if (bk != ActiveBackend.NONE) {
+                                            onPrivilegeChanged()
+                                            onToast("${bk.label} connected (UID $uid)")
+                                        } else {
+                                            onToast("Neither Root nor Shizuku granted")
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                        LiquidSettingsDivider(indented = true)
+                        LiquidSettingsRow(
+                            icon = Icons.Rounded.Android,
+                            iconTint = G.green,
+                            title = "Shizuku access",
+                            subtitle = when {
+                                !shizukuRunning -> "Shizuku service is not running"
+                                shizukuGranted -> "Authorized — ready for Android/data & shell access"
+                                else -> "Running — tap to request Shizuku permission"
+                            },
+                            trailingText = when {
+                                !shizukuRunning -> "Offline"
+                                shizukuGranted -> "Granted"
+                                else -> "Grant"
+                            },
+                            onClick = {
+                                if (!shizukuRunning) {
+                                    onToast("Start Shizuku app first")
+                                } else if (shizukuGranted) {
+                                    Bg.io.execute {
+                                        val (bk, uid) = RootManager.testOrConnect()
+                                        Bg.main.post {
+                                            if (bk != ActiveBackend.NONE) {
+                                                onPrivilegeChanged()
+                                                onToast("${bk.label} connected (UID $uid)")
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    RootManager.requestShizukuPermission { granted ->
+                                        onToast(if (granted) "Shizuku permission granted" else "Shizuku permission denied")
+                                        if (granted) onPrivilegeChanged()
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
 

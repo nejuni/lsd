@@ -105,9 +105,15 @@ object Thumbs {
     }
 
     private fun decode(ctx: Context, f: File, ext: String, edge: Int): Bitmap? = when {
-        ext == "apk" -> apkIcon(ctx, f, edge)
+        ext == "apk" -> {
+            val local = if (f is PrivilegedFile) Vfs.stageReadableFile(ctx, f) else f
+            apkIcon(ctx, local, edge)
+        }
         ext in IMG -> decodeImage(f, edge)
-        ext in VID -> ThumbnailUtils.createVideoThumbnail(f, Size(edge, edge), null)
+        ext in VID -> {
+            val local = if (f is PrivilegedFile) Vfs.stageReadableFile(ctx, f) else f
+            ThumbnailUtils.createVideoThumbnail(local, Size(edge, edge), null)
+        }
         else -> null
     }
 
@@ -128,10 +134,10 @@ object Thumbs {
 
     private fun decodeImage(f: File, edge: Int): Bitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(f.path, o)
+        Vfs.openIn(f).use { BitmapFactory.decodeStream(it, null, o) }
         if (o.outWidth <= 0 || o.outHeight <= 0) return null
         var s = 1
         while (o.outWidth / (s * 2) >= edge && o.outHeight / (s * 2) >= edge) s *= 2
-        return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })
+        return Vfs.openIn(f).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) }
     }
 }

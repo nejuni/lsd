@@ -61,11 +61,36 @@ object FileOps {
     }
 
     fun list(dir: File, showHidden: Boolean, sort: Int = SORT_NAME, reverse: Boolean = false): Listing {
+        if (dir is PrivilegedFile) {
+            val privItems = Vfs.listPrivilegedDir(dir, showHidden)
+            if (privItems != null) {
+                val sorted = ArrayList(privItems)
+                var folders = 0
+                var files = 0
+                for (e in sorted) if (e.isDir) folders++ else files++
+                sorted.sortWith(comparator(sort, reverse))
+                dir.parentFile?.let { sorted.add(0, Entry(it, true, true, 0L, 0L)) }
+                return Listing(sorted, folders, files)
+            }
+        }
         val items = ArrayList<Entry>()
         var folders = 0
         var files = 0
-        dir.listFiles()?.forEach { f ->
-            if (!showHidden && f.name.startsWith(".")) return@forEach
+        val kids = dir.listFiles()
+        if (kids == null && dir !is SafFile && RootManager.strategyState != RootStrategy.NEVER) {
+            val privDir = PrivilegedFile(dir.path)
+            val privItems = Vfs.listPrivilegedDir(privDir, showHidden)
+            if (privItems != null) {
+                val sorted = ArrayList(privItems)
+                for (e in sorted) if (e.isDir) folders++ else files++
+                sorted.sortWith(comparator(sort, reverse))
+                privDir.parentFile?.let { sorted.add(0, Entry(it, true, true, 0L, 0L)) }
+                return Listing(sorted, folders, files)
+            }
+        }
+        kids?.forEach { raw ->
+            if (!showHidden && raw.name.startsWith(".")) return@forEach
+            val f = if (raw is SafFile || raw is PrivilegedFile) raw else Vfs.file(raw.path)
             val isDir = f.isDirectory
             items.add(Entry(f, isDir, false, f.lastModified(), if (isDir) 0L else f.length()))
             if (isDir) folders++ else files++
@@ -90,6 +115,11 @@ object FileOps {
         onPartial: ((Listing) -> Unit)? = null,
     ): Listing {
         if (root is SafFile) return searchSaf(root, query, showHidden, sort, reverse, cancelled)
+        if (root is PrivilegedFile) {
+            val hits = ArrayList(Vfs.searchPrivileged(root, query, false, showHidden, cancelled))
+            hits.sortWith(comparator(sort, reverse))
+            return Listing(hits, hits.count { it.isDir }, hits.count { !it.isDir })
+        }
         val cmp = comparator(sort, reverse)
         val items = ArrayList<Entry>()
         var folders = 0
@@ -184,7 +214,7 @@ object FileOps {
 
     /** First line (1-based) of [needle] (ASCII letters match any case) in [file], or -1. Binary files are skipped. */
     private fun firstLineWith(file: File, needle: ByteArray, buf: ByteArray): Int {
-        java.io.FileInputStream(file).use { ins ->
+        Vfs.openIn(file).use { ins ->
             var carry = 0
             var lines = 0
             var first = true
@@ -234,6 +264,11 @@ object FileOps {
         onPartial: ((Listing) -> Unit)? = null,
     ): Listing {
         if (root is SafFile || query.isEmpty()) return Listing(emptyList(), 0, 0)
+        if (root is PrivilegedFile) {
+            val hits = ArrayList(Vfs.searchPrivileged(root, query, true, showHidden, cancelled))
+            hits.sortWith(comparator(sort, reverse))
+            return Listing(hits, 0, hits.size)
+        }
         val needle = query.toByteArray(Charsets.UTF_8).also { for (i in it.indices) it[i] = lowerByte(it[i]) }
         val cmp = comparator(sort, reverse)
         val items = ArrayList<Entry>()
@@ -309,18 +344,14 @@ object FileOps {
     private const val MAX_SAF_DIRS = 20000
     private const val MAX_DEPTH = 64
 
-    fun isLink(f: File): Boolean {
-        if (f is SafFile) return false
-        return try {
-            Files.isSymbolicLink(f.toPath())
-        } catch (_: Throwable) {
-            false
-        }
-    }
+    fun isLink(f: File): Boolean = Vfs.isSymlink(f)
 
     /** Delete a file or folder tree. Symlinks are removed, never followed. Returns true if all gone. */
     fun deleteTree(f: File): Boolean {
         if (f is SafFile) return deleteSaf(f, 0)
+        if (f is PrivilegedFile) {
+            return runCatching { RootManager.getService().deleteTree(f.path) }.getOrDefault(false)
+        }
         var ok = true
         if (f.isDirectory && !isLink(f)) {
             val kids = f.listFiles()
@@ -353,6 +384,9 @@ object FileOps {
     class Stats(val bytes: Long, val files: Int, val folders: Int)
 
     fun stats(f: File): Stats {
+        if (f is PrivilegedFile) {
+            Vfs.statsPrivileged(f)?.let { return it }
+        }
         var bytes = 0L
         var files = 0
         var folders = 0
@@ -507,20 +541,31 @@ object FileOps {
                 dst.setLastModified(src.lastModified())
             } else {
                 p.current = src.name
-                if (src !is SafFile && dst !is SafFile) fastCopy(src, dst, p, tick)
-                else Vfs.openIn(src).use { input ->
-                    Vfs.openOut(dst).use { output ->
-                        val buf = ByteArray(1024 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            output.write(buf, 0, n)
-                            p.done += n
-                            tick()
+                if (src is PrivilegedFile && dst is PrivilegedFile) {
+                    val ok = runCatching { RootManager.getService().copyFile(src.path, dst.path) }.getOrDefault(false)
+                    if (!ok) throw java.io.IOException("Privileged copy failed: ${src.name}")
+                    p.done += src.length()
+                    tick()
+                } else if (src !is SafFile && dst !is SafFile && src !is PrivilegedFile && dst !is PrivilegedFile) {
+                    fastCopy(src, dst, p, tick)
+                } else {
+                    Vfs.openIn(src).use { input ->
+                        Vfs.openOut(dst).use { output ->
+                            val buf = ByteArray(1024 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                                p.done += n
+                                tick()
+                            }
                         }
                     }
+                    dst.setLastModified(src.lastModified())
                 }
-                dst.setLastModified(src.lastModified())
+                if (src !is PrivilegedFile || dst !is PrivilegedFile) {
+                    dst.setLastModified(src.lastModified())
+                }
             }
         } catch (_: Throwable) {
             p.errors++

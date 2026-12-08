@@ -5,8 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Environment
 import android.os.StatFs
-import android.system.Os
-import android.system.StructStat
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -42,6 +40,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkRemove
@@ -218,6 +218,19 @@ internal fun StorageDrawerOverlay(
                         onNavigate(dir)
                         onDismiss()
                     }
+                }
+                val privSub = when (RootManager.activeBackendState) {
+                    ActiveBackend.ROOT -> "Root active (UID ${RootManager.activeUidState})"
+                    ActiveBackend.SHIZUKU -> "Shizuku active (UID ${RootManager.activeUidState})"
+                    ActiveBackend.NONE -> if (RootManager.strategyState == RootStrategy.NEVER) "Disabled in Settings" else "Auto Root / Shizuku"
+                }
+                SheetRow(Icons.Rounded.AdminPanelSettings, "Root directory", "/ · $privSub", tint = G.red) {
+                    onNavigate(Vfs.file("/"))
+                    onDismiss()
+                }
+                SheetRow(Icons.Rounded.Android, "Android/data", "App data via Root or Shizuku", tint = G.green) {
+                    onNavigate(Vfs.file("$rootPath/Android/data"))
+                    onDismiss()
                 }
                 storageShortcuts.forEach { path ->
                     SheetRow(Icons.Rounded.FolderOpen, path.substringAfterLast('/').ifBlank { path }, path, tint = G.blue) {
@@ -456,13 +469,40 @@ internal fun PropertiesDialog(
     targets: List<File>,
     onDismiss: () -> Unit,
     onToast: (String) -> Unit,
+    onChanged: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showMoreTarget by remember { mutableStateOf<File?>(null) }
+    var chmodTarget by remember { mutableStateOf<Pair<File, Int>?>(null) }
+    var permRev by remember { mutableIntStateOf(0) }
 
     fun copyVal(v: String) {
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("lsd", v))
         onToast("Copied")
+    }
+
+    chmodTarget?.let { (file, initialMode) ->
+        ChmodDialog(
+            fileName = file.name,
+            initialMode = initialMode,
+            onDismiss = { chmodTarget = null },
+            onApply = { newMode ->
+                chmodTarget = null
+                Bg.io.execute {
+                    val ok = Vfs.chmod(file, newMode)
+                    Bg.main.post {
+                        if (ok) {
+                            permRev++
+                            onChanged()
+                            onToast("Permissions set to ${String.format(Locale.US, "%04o", newMode and 0x0FFF)}")
+                        } else {
+                            onToast("Couldn't change permissions")
+                        }
+                    }
+                }
+            }
+        )
+        return
     }
 
     if (showMoreTarget != null) {
@@ -515,31 +555,40 @@ internal fun PropertiesDialog(
     } else if (targets.size == 1) {
         val f = targets[0]
         val isDir = f.isDirectory
-        val st = remember(f.path) { runCatching { Os.lstat(f.path) }.getOrNull() }
+        var stat by remember(f.path, permRev) { mutableStateOf<PosixStat?>(null) }
         var sizeStr by remember(f.path) { mutableStateOf(if (isDir) "calculating…" else sizeText(f.length())) }
         var fileCountStr by remember(f.path) { mutableStateOf("…") }
         var folderCountStr by remember(f.path) { mutableStateOf("…") }
 
-        LaunchedEffect(f.path) {
-            if (isDir) {
-                Thread {
-                    val sts = FileOps.stats(f)
-                    sizeStr = sizeText(sts.bytes)
-                    fileCountStr = sts.files.toString()
-                    folderCountStr = sts.folders.toString()
-                }.start()
+        LaunchedEffect(f.path, permRev) {
+            Bg.io.execute {
+                val loadedStat = Vfs.lstat(f)
+                Bg.main.post { stat = loadedStat }
             }
         }
 
-        val typeText = remember(f.path) {
-            when {
-                FileOps.isLink(f) -> "Symlink" + runCatching { " -> " + Os.readlink(f.path) }.getOrDefault("")
-                isDir -> "Folder"
-                else -> {
-                    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase())
-                    if (mime != null) "File ($mime)" else "File"
+        LaunchedEffect(f.path) {
+            if (isDir) {
+                Bg.io.execute {
+                    val sts = FileOps.stats(f)
+                    Bg.main.post {
+                        sizeStr = sizeText(sts.bytes)
+                        fileCountStr = sts.files.toString()
+                        folderCountStr = sts.folders.toString()
+                    }
                 }
             }
+        }
+
+        val mime = remember(f.path) {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase())
+        }
+        val typeText = when {
+            stat?.isSymlink == true -> "Symlink" + (stat?.linkTarget?.let { " -> $it" } ?: "")
+            FileOps.isLink(f) -> "Symlink"
+            isDir -> "Folder"
+            mime != null -> "File ($mime)"
+            else -> "File"
         }
 
         GlassDialog(onDismissRequest = onDismiss) {
@@ -553,10 +602,13 @@ internal fun PropertiesDialog(
                 } ?: PropRow("Parent", "-") {}
                 PropRow("Type", typeText) { copyVal(it) }
                 PropRow("Size", sizeStr) { copyVal(it) }
-                PropRow("Modified", fmtDateFull(f.lastModified())) { copyVal(it) }
-                PropRow("Permissions", if (st != null) permString(st.st_mode) else "?") { copyVal(it) }
-                PropRow("Owner", if (st != null) uidName(st.st_uid) else "?") { copyVal(it) }
-                PropRow("Group", if (st != null) gidName(st.st_gid) else "?") { copyVal(it) }
+                PropRow("Modified", fmtDateFull(stat?.modified?.takeIf { it > 0L } ?: f.lastModified())) { copyVal(it) }
+                PropRow("Permissions", stat?.takeIf { it.mode != 0 }?.let { permString(it.mode) } ?: "?") {
+                    val mode = stat?.mode ?: 0
+                    if (mode != 0 && f !is SafFile) chmodTarget = f to mode else copyVal(it)
+                }
+                PropRow("Owner", stat?.takeIf { it.uid >= 0 }?.let { uidName(it.uid) } ?: "?") { copyVal(it) }
+                PropRow("Group", stat?.takeIf { it.gid >= 0 }?.let { gidName(it.gid) } ?: "?") { copyVal(it) }
                 if (isDir) {
                     PropRow("File count", fileCountStr) {}
                     PropRow("Folder count", folderCountStr) {}
@@ -564,6 +616,10 @@ internal fun PropertiesDialog(
             }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                val curMode = stat?.mode ?: 0
+                if (curMode != 0 && f !is SafFile) {
+                    GlassPillButton("chmod", { chmodTarget = f to curMode }, color = G.purple)
+                }
                 GlassPillButton("More", { showMoreTarget = f }, color = G.aqua)
                 GlassPillButton("Close", onDismiss, color = G.yellow)
             }
@@ -572,12 +628,73 @@ internal fun PropertiesDialog(
 }
 
 @Composable
+private fun ChmodDialog(
+    fileName: String,
+    initialMode: Int,
+    onDismiss: () -> Unit,
+    onApply: (Int) -> Unit,
+) {
+    var mode by remember { mutableIntStateOf(initialMode and 0x0FFF) }
+    val octal = String.format(Locale.US, "%04o", mode and 0x0FFF)
+
+    GlassDialog(onDismissRequest = onDismiss) {
+        Text("Permissions", color = G.fg, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(2.dp))
+        Text("$fileName · $octal", color = G.fg4, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(12.dp))
+
+        val rows = listOf(
+            "Owner" to 6,
+            "Group" to 3,
+            "Other" to 0,
+        )
+        rows.forEach { (who, shift) ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(who, color = G.fg, fontSize = 14.sp, modifier = Modifier.width(62.dp))
+                listOf("Read" to 4, "Write" to 2, "Exec" to 1).forEach { (label, bit) ->
+                    val mask = bit shl shift
+                    val on = (mode and mask) != 0
+                    val accent = if (on) G.yellow else G.fg4
+                    Box(
+                        Modifier.weight(1f)
+                            .clip(Glass.pill)
+                            .background(G.pillBg(accent, active = on))
+                            .border(0.9.dp, G.pillBorder(accent, active = on), Glass.pill)
+                            .clickable { mode = mode xor mask }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = if (on) G.pillText(G.yellow, active = true) else G.fg, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            GlassPillButton("Cancel", onDismiss, color = G.fg, tint = G.bg3)
+            GlassPillButton("Apply", { onApply(mode) }, color = G.yellow)
+        }
+    }
+}
+
+@Composable
 private fun MorePropertiesDialog(f: File, onBack: () -> Unit, onCopy: (String) -> Unit) {
-    val st = remember(f.path) { runCatching { Os.lstat(f.path) }.getOrNull() }
+    var st by remember(f.path) { mutableStateOf<PosixStat?>(null) }
     val hashable = f.isFile && !FileOps.isLink(f)
     var md5 by remember(f.path) { mutableStateOf("calculating…") }
     var sha1 by remember(f.path) { mutableStateOf("calculating…") }
     var sha256 by remember(f.path) { mutableStateOf("calculating…") }
+
+    LaunchedEffect(f.path) {
+        Bg.io.execute {
+            val loaded = Vfs.lstat(f)
+            Bg.main.post { st = loaded }
+        }
+    }
 
     DisposableEffect(f.path) {
         val stop = AtomicBoolean(false)
@@ -615,22 +732,29 @@ private fun MorePropertiesDialog(f: File, onBack: () -> Unit, onCopy: (String) -
         Spacer(Modifier.height(10.dp))
         Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PropRow("Path", f.path) { onCopy(it) }
-            runCatching { f.canonicalPath }.getOrNull()?.takeIf { it != f.path }?.let { PropRow("Real path", it) { onCopy(it) } }
-            if (FileOps.isLink(f)) {
-                runCatching { Os.readlink(f.path) }.getOrNull()?.let { PropRow("Link to", it) { onCopy(it) } }
+            val real = st?.realPath ?: runCatching { f.canonicalPath }.getOrNull()
+            real?.takeIf { it != f.path }?.let { PropRow("Real path", it) { onCopy(it) } }
+            st?.linkTarget?.let { PropRow("Link to", it) { onCopy(it) } }
+            val stat = st
+            if (stat != null) {
+                if (stat.atime > 0L) PropRow("Accessed", fmtDateFull(stat.atime)) {}
+                if (stat.ctime > 0L) PropRow("Changed", fmtDateFull(stat.ctime)) {}
+                if (stat.ino > 0L) PropRow("Inode", stat.ino.toString()) {}
+                if (stat.nlink > 0L) PropRow("Links", stat.nlink.toString()) {}
+                PropRow(
+                    "Access",
+                    (if (stat.canRead) "read" else "no read") + ", " +
+                        (if (stat.canWrite) "write" else "no write") + ", " +
+                        (if (stat.canExecute) "execute" else "no execute")
+                ) {}
+            } else {
+                PropRow(
+                    "Access",
+                    (if (f.canRead()) "read" else "no read") + ", " +
+                        (if (f.canWrite()) "write" else "no write") + ", " +
+                        (if (f.canExecute()) "execute" else "no execute")
+                ) {}
             }
-            if (st != null) {
-                PropRow("Accessed", fmtDateFull(st.st_atime * 1000)) {}
-                PropRow("Changed", fmtDateFull(st.st_ctime * 1000)) {}
-                PropRow("Inode", st.st_ino.toString()) {}
-                PropRow("Links", st.st_nlink.toString()) {}
-            }
-            PropRow(
-                "Access",
-                (if (f.canRead()) "read" else "no read") + ", " +
-                    (if (f.canWrite()) "write" else "no write") + ", " +
-                    (if (f.canExecute()) "execute" else "no execute")
-            ) {}
             PropRow("Hidden", if (f.name.startsWith(".")) "yes" else "no") {}
             if (hashable) {
                 PropRow("MD5", md5, mono = true) { if (md5 != "calculating…" && md5 != "?") onCopy(md5) }
