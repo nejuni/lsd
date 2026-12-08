@@ -648,17 +648,16 @@ internal fun SettingsSheet(
 
                     LiquidSectionTitle("Root & Shizuku", trailing = statusBadge, trailingColor = if (rootEnabled && activeBackend != ActiveBackend.NONE) G.green else G.fg4)
                     LiquidSettingsCard {
-                        LiquidToggleRow(
-                            icon = Icons.Rounded.AdminPanelSettings,
-                            iconTint = G.red,
+                        LiquidSettingsSwitchRow(
                             title = "Enable Root & Shizuku",
                             subtitle = "Show Root / Android/data shortcuts, chmod, and elevated access",
-                            checked = rootEnabled
-                        ) {
-                            RootManager.setEnabled(ctx, it)
-                        }
+                            checked = rootEnabled,
+                            onCheckedChange = { v ->
+                                RootManager.setEnabled(context, v)
+                            }
+                        )
                         if (rootEnabled) {
-                            LiquidDivider()
+                            LiquidSettingsDivider()
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Elevation strategy", color = G.fg, fontSize = 15.5.sp)
                             Text(
