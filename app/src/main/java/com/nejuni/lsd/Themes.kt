@@ -2,12 +2,6 @@ package com.nejuni.lsd
 
 import android.app.Activity
 import android.content.Context
-import android.graphics.Typeface
-import android.graphics.fonts.Font as AndroidPlatformFont
-import android.graphics.fonts.FontFamily as AndroidPlatformFontFamily
-import android.graphics.fonts.FontStyle as AndroidPlatformFontStyle
-import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -26,85 +20,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontLoadingStrategy
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.concurrent.ConcurrentHashMap
 
-/** Composite SF Pro variable font family matching umeos typography. */
-val LsdFontFamily: FontFamily =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        FontFamily(
-            LsdSfProFont(FontWeight.Light),
-            LsdSfProFont(FontWeight.Normal),
-            LsdSfProFont(FontWeight.Medium),
-            LsdSfProFont(FontWeight.SemiBold),
-            LsdSfProFont(FontWeight.Bold),
-            LsdSfProFont(FontWeight.ExtraBold)
-        )
-    } else {
-        FontFamily.SansSerif
-    }
-
-private class LsdSfProFont(
-    override val weight: FontWeight,
-    override val style: FontStyle = FontStyle.Normal
-) : AndroidFont(
-    loadingStrategy = FontLoadingStrategy.Blocking,
-    typefaceLoader = LsdSfProTypefaceLoader,
-    variationSettings = FontVariation.Settings(weight, style)
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is LsdSfProFont) return false
-        return weight == other.weight && style == other.style && variationSettings == other.variationSettings
-    }
-
-    override fun hashCode(): Int {
-        var result = weight.hashCode()
-        result = 31 * result + style.hashCode()
-        result = 31 * result + variationSettings.hashCode()
-        return result
-    }
-}
-
-private object LsdSfProTypefaceLoader : AndroidFont.TypefaceLoader {
-    private val cache = ConcurrentHashMap<Int, Typeface>()
-
-    override fun loadBlocking(context: Context, font: AndroidFont): Typeface? {
-        val weight = font.weight.weight
-        cache[weight]?.let { return it }
-        val typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            LsdSfProTypefaceFactory.create(context, weight)
-        } else {
-            Typeface.DEFAULT
-        } ?: return null
-        return cache.putIfAbsent(weight, typeface) ?: typeface
-    }
-
-    override suspend fun awaitLoad(context: Context, font: AndroidFont): Typeface? =
-        loadBlocking(context, font)
-}
-
-@RequiresApi(Build.VERSION_CODES.Q)
-private object LsdSfProTypefaceFactory {
-    fun create(context: Context, weight: Int): Typeface? = runCatching {
-        val font = AndroidPlatformFont.Builder(context.resources, R.font.sf_pro)
-            .setWeight(weight)
-            .setSlant(AndroidPlatformFontStyle.FONT_SLANT_UPRIGHT)
-            .setFontVariationSettings("'wght' $weight")
-            .build()
-        val family = AndroidPlatformFontFamily.Builder(font).build()
-        Typeface.CustomFallbackBuilder(family)
-            .setSystemFallback("sans-serif")
-            .build()
-    }.getOrElse { Typeface.DEFAULT }
-}
+/** System sans-serif font family. */
+val LsdFontFamily: FontFamily = FontFamily.SansSerif
 
 /**
  * App colour themes (Pure Liquid + Pure Liquid Light defaults, Lsd Gruvbox, and 20 classic palettes).
