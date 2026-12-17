@@ -24,6 +24,39 @@ object Incoming {
         i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE ||
             (i.action == Intent.ACTION_VIEW && i.data != null)
 
+
+    /** Video container extensions lsd plays straight away when another app (yazi, a browser...) sends a VIEW intent. */
+    val VIEW_VIDEO_EXTENSIONS = setOf(
+        "mp4", "mkv", "webm", "avi", "mov", "flv", "ts", "m2ts", "mts", "ogg", "ogv", "wmv", "asf",
+        "3gp", "3g2", "f4v", "m4v", "mpeg", "mpg", "mpe", "mxf", "rmvb", "rm", "vob", "y4m", "gif", "ivf"
+    )
+
+    /** True when [i] is an "Open with" request for a video file. */
+    fun isVideoView(ctx: Context, i: Intent): Boolean {
+        if (i.action != Intent.ACTION_VIEW) return false
+        val uri = i.data ?: return false
+        if (uri.authority == "${ctx.packageName}.fileprovider") return false
+        val type = (i.type ?: try { ctx.contentResolver.getType(uri) } catch (_: Throwable) { null }).orEmpty().lowercase()
+        if (type.startsWith("video/")) return true
+        val ext = displayName(ctx.contentResolver, uri).orEmpty().substringBefore('?').substringAfterLast('.', "").lowercase()
+        if (ext in VIEW_VIDEO_EXTENSIONS) return true
+        return type == "application/vnd.rn-realmedia-vbr" || type == "application/mxf" || type == "application/x-mpegurl"
+    }
+
+    /** What mpv should open for a VIEW [uri]: a real path when readable, otherwise an fd:// handle. Null if unreadable. */
+    fun playableSource(ctx: Context, uri: Uri): String? {
+        if (uri.scheme == "file" || uri.scheme == null) {
+            val path = uri.path ?: return null
+            if (File(path).canRead()) return path
+        }
+        return try {
+            val pfd = ctx.contentResolver.openFileDescriptor(uri, "r") ?: return null
+            "fd://" + pfd.detachFd()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     class Result(val saved: Int, val failed: Int)
 
     /** Copy everything the intent carries into [dir]. Blocking: call from a background thread. */
@@ -87,7 +120,7 @@ object Incoming {
         }
     }
 
-    private fun displayName(cr: ContentResolver, uri: Uri): String? {
+    internal fun displayName(cr: ContentResolver, uri: Uri): String? {
         if (uri.scheme == "content") {
             try {
                 cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->

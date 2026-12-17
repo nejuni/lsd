@@ -123,7 +123,7 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
 
         val rawMedia = intent.getStringExtra("media") ?: run { finish(); return }
         val media = normalizeMedia(rawMedia)
-        streamUrl = media.contains("://")
+        streamUrl = media.contains("://") && !media.startsWith("fd://") && !media.startsWith("file://")
         copyMpvAssets()
 
         val root = FrameLayout(this).apply { setBackgroundColor(Themes.cur.panel) }
@@ -141,7 +141,8 @@ class MpvPlayerActivity : Activity(), MPVLib.EventObserver {
             clipToOutline = true
         }
         title = TextView(this).apply {
-            text = media.substringAfterLast('/').substringBefore('?').ifBlank { media }
+            text = intent.getStringExtra("title")?.takeIf { it.isNotBlank() }
+                ?: media.substringAfterLast('/').substringBefore('?').ifBlank { media }
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Themes.cur.text)

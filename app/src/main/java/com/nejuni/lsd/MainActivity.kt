@@ -181,7 +181,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (savedInstanceState == null) handleShare(intent)
+        if (savedInstanceState == null) {
+            // "Open with lsd" on a video (yazi Enter / Ctrl+O, browsers...): play it right away, no file browser.
+            if (playIncomingVideo(intent)) {
+                finish()
+                return
+            }
+            handleShare(intent)
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -855,6 +862,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (playIncomingVideo(intent)) return
         handleShare(intent)
     }
 
@@ -916,6 +924,30 @@ class MainActivity : ComponentActivity() {
         settingsOpen = false
         pendingReopenSettings = true
         recreate()
+    }
+
+    /** Plays a VIEW-intent video in the built-in mpv player. Returns true when the intent was handled. */
+    private fun playIncomingVideo(i: Intent?): Boolean {
+        if (i == null || !Incoming.isVideoView(this, i)) return false
+        val uri = i.data ?: return false
+        val source = Incoming.playableSource(this, uri)
+        if (source == null) {
+            toast("Can't read this video")
+            return false
+        }
+        val title = Incoming.displayName(contentResolver, uri)?.substringAfterLast('/')
+        Thumbs.clear()
+        return try {
+            startActivity(
+                Intent(this, MpvPlayerActivity::class.java)
+                    .putExtra("media", source)
+                    .putExtra("title", title)
+            )
+            true
+        } catch (_: Throwable) {
+            toast("Could not open player")
+            false
+        }
     }
 
     private fun handleShare(i: Intent?) {

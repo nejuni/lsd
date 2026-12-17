@@ -34,6 +34,7 @@ It uses a Liquid Glass design with **Pure Liquid** (OLED dark) as the default, p
 - Open, extract and create ZIP and TAR archives
 - Text and code editor with syntax colors, find and replace, and line numbers
 - Built-in mpv player for video, audio and online streams, with chapters and gestures
+- "Open with" lsd on a video (for example Enter / Ctrl+O in yazi) plays it straight in the built-in player
 - Thumbnails for images, videos and APK icons, with one-tap APK install
 - Browse Root (`/`), Shizuku (`Android/data`, `/data`, `/system`), private Termux folder, SD cards and USB drives
 - Receive files shared from other apps
